@@ -30,6 +30,7 @@ from officeit.fakes.sip import Phone
 from officeit.fakes.world import World
 from officeit.services.desk_console import console_script
 from officeit.services.desk_report import describe_tickets
+from officeit.services.kit import pack
 from officeit.services.status import describe
 from officeit.settings import load_settings
 from officeit.web.app import create_app
@@ -263,6 +264,19 @@ def desk_computers() -> None:
         for computer, problems in reviewed:
             print(f"{office.computers.label(computer)}: {'; '.join(problems) or 'усе гаразд'}")
         raise typer.Exit(code=1 if any(problems for _, problems in reviewed) else 0)
+
+
+@desk.command("kit")
+def desk_kit(
+    computer: str,
+    login: str,
+    out: Annotated[Path | None, typer.Option(help="Write to this file.")] = None,
+) -> None:
+    """Pack what is needed to set up this computer for this person, on Windows or Ubuntu."""
+    company = load_company(load_settings().company_dir)
+    target = out or Path(f"{computer}.zip")
+    pack(company, computer, company.person(login), target)
+    print(target)
 
 
 @desk.command("laptops")

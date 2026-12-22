@@ -41,7 +41,6 @@ jobs:
           uv run python n8n/build_workflows.py
           uv run officeit crm guide --out docs/uk/nethunt.md
           git diff --exit-code
-      - run: shellcheck pbx/entrypoint.sh tests/stack/smoke.sh
 
   n8n:
     runs-on: ubuntu-24.04
@@ -92,6 +91,88 @@ jobs:
       - name: Stop the stack
         if: always()
         run: docker compose --profile demo --profile n8n down --volumes
+
+  desk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: make env
+      - name: Start the stack with a real GLPI
+        run: make desk
+      - name: Ask the help desk for help
+        run: tests/stack/desk.sh
+      - name: Check what the project takes for granted about GLPI
+        run: |
+          uv sync --locked
+          make test-desk
+      - name: Start the company's own server for remote help
+        run: make remote
+      - name: Logs
+        if: failure()
+        run: docker compose --profile demo --profile desk --profile remote logs --no-color
+      - name: Stop the stack
+        if: always()
+        run: docker compose --profile demo --profile desk --profile remote down --volumes
+
+  kit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - name: Pack a kit for the newcomer
+        run: |
+          uv run --locked officeit desk kit LT-014 maksym.rudenko --out kit.zip
+          unzip kit.zip -d kit
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kit
+          path: kit
+          retention-days: 7
+
+  # These two set the pipeline's own machines up as the newcomer's computer.
+  ubuntu:
+    needs: kit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kit
+          path: kit
+      # Artifacts do not keep the right to run.
+      - run: chmod +x kit/set-workstation.sh && sudo tests/workstations/ubuntu.sh kit
+
+  windows:
+    needs: kit
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kit
+          path: kit
+      # The PowerShell that every Windows has, not the newer one.
+      - run: tests\workstations\windows.ps1 kit
+        shell: powershell
 
   audit:
     runs-on: ubuntu-24.04

@@ -1,5 +1,6 @@
-# Everything uses the host's network and listens on the loopback address only. Voice needs it:
-# behind Docker's address translation the PBX would tell phones an address they cannot reach.
+# Everything uses the host's network, and listens on the loopback address only, but for remote help
+# (`make remote`), which exists to be reached from elsewhere. Voice needs the host's network: behind
+# Docker's address translation the PBX would tell phones an address they cannot reach.
 # This needs Docker on Linux.
 name: office-it-lab
 
@@ -170,6 +171,27 @@ services:
         condition: service_healthy
     mem_limit: 1g
 
+  # The company's own RustDesk server: the computers find each other through it, and what they
+  # send goes through it encrypted when they cannot connect directly. `--key _` turns away
+  # whoever does not have its public key. It listens on every address, on TCP 21115-21119 and
+  # UDP 21116; let them in from the office and its VPN only.
+  rustdesk-id:
+    <<: *service
+    image: rustdesk/rustdesk-server:1.1.16
+    profiles: [remote]
+    command: ["hbbs", "--key", "_"]
+    volumes: ["rustdesk:/root"]
+    mem_limit: 128m
+
+  rustdesk-relay:
+    <<: *service
+    image: rustdesk/rustdesk-server:1.1.16
+    profiles: [remote]
+    command: ["hbbr", "--key", "_"]
+    volumes: ["rustdesk:/root"]
+    depends_on: [rustdesk-id] # it makes the key for both
+    mem_limit: 128m
+
 volumes:
   data:
   office:
@@ -179,3 +201,4 @@ volumes:
   n8n:
   glpi-db:
   glpi:
+  rustdesk:

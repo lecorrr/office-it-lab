@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format check test test-desk demo env up desk n8n down logs node live
+.PHONY: help install format check test test-desk demo env up desk remote n8n down logs node live
 
 # A global PYTHONPATH, such as the one a sourced ROS 2 setup sets, would put its packages and
 # pytest plugins ahead of the virtual environment's.
@@ -22,6 +22,7 @@ help:
 	@echo "env       write .env with generated secrets, or add what a new version needs"
 	@echo "up        build and start the PBX, the integration and the stand-ins"
 	@echo "desk      the same with a real GLPI for the help desk"
+	@echo "remote    start the company's RustDesk server and show its public key"
 	@echo "n8n       build the NetHunt node, start n8n and load the workflows"
 	@echo "logs      follow the logs"
 	@echo "down      stop everything (data is kept)"
@@ -69,6 +70,12 @@ desk:
 	$(OFFICEIT) desk laptops
 	@echo "GLPI is at http://127.0.0.1:8835"
 
+remote:
+	docker compose --profile remote up --detach --wait
+	@echo "Its public key, for remote_help in company/workstations.yaml:"
+	@docker compose --progress=quiet --profile remote cp rustdesk-id:/root/id_ed25519.pub - | tar --extract --to-stdout
+	@echo
+
 n8n: node
 	$(N8N) --entrypoint sh n8n -c '\
 		target=$$HOME/.n8n/nodes/node_modules/n8n-nodes-nethunt \
@@ -84,10 +91,10 @@ n8n: node
 	@echo "n8n is at http://127.0.0.1:8833"
 
 logs:
-	$(STACK) --profile n8n logs --follow --tail=50
+	$(STACK) --profile n8n --profile remote logs --follow --tail=50
 
 down:
-	$(STACK) --profile n8n down
+	$(STACK) --profile n8n --profile remote down
 
 node:
 	cd n8n/nodes-nethunt && npm ci && npm run check

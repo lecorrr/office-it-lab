@@ -13,6 +13,7 @@ from officeit.core.computers import Workstations
 from officeit.core.hours import Schedule
 from officeit.core.model import E164, Login, Model, Slug
 from officeit.core.support import Article, Support
+from officeit.errors import ConfigError
 
 # Fire, police, ambulance, gas, and the common European number. Every phone can call them.
 EMERGENCY_NUMBERS = ("101", "102", "103", "104", "112")
@@ -223,7 +224,10 @@ class Company(Model):
         return self
 
     def person(self, login: str) -> Person:
-        return next(person for person in self.people if person.login == login)
+        found = next((person for person in self.people if person.login == login), None)
+        if found is None:
+            raise ConfigError(f"people.yaml has nobody with the login {login!r}")
+        return found
 
     def role_of(self, person: Person) -> Role:
         return self.access.roles[person.role]
