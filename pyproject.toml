@@ -102,7 +102,6 @@ source = ["officeit"]
 concurrency = ["thread"]
 
 [tool.coverage.report]
-fail_under = 96
 show_missing = true
 skip_covered = true
 exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]

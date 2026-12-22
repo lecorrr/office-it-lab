@@ -1,0 +1,126 @@
+# Everything uses the host's network and listens on the loopback address only. Voice needs it:
+# behind Docker's address translation the PBX would tell phones an address they cannot reach.
+# This needs Docker on Linux.
+name: office-it-lab
+
+x-service: &service
+  network_mode: host
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+x-app: &app
+  <<: *service
+  image: office-it-lab:${APP_VERSION:-local}
+  pull_policy: never
+  user: "10001:10001"
+  env_file: .env
+  tmpfs: [/tmp]
+  volumes:
+    - ./company:/app/company:ro
+    - data:/var/lib/officeit
+    - office:/etc/asterisk/office
+    - calls:/var/spool/officeit/calls
+    - recordings:/var/spool/officeit/recordings
+
+services:
+  pbx:
+    <<: *service
+    image: office-it-lab-pbx:${APP_VERSION:-local}
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: pbx/Dockerfile
+    user: "10001:10001"
+    environment:
+      OFFICEIT_PBX_PASSWORD: ${OFFICEIT_PBX_PASSWORD:?run make env first}
+      OFFICEIT_SIP_HOST: ${OFFICEIT_SIP_HOST:-127.0.0.1}
+      OFFICEIT_SIP_PORT: ${OFFICEIT_SIP_PORT:-5060}
+    tmpfs:
+      - /run/officeit:uid=10001,gid=10001,mode=0700
+      - /run/asterisk:uid=10001,gid=10001
+      - /var/log/asterisk:uid=10001,gid=10001
+      - /var/spool/asterisk:uid=10001,gid=10001
+      - /tmp
+    volumes:
+      - office:/etc/asterisk/office:ro
+      - calls:/var/spool/officeit/calls
+      - recordings:/var/spool/officeit/recordings
+      - pbx-state:/var/lib/asterisk
+    mem_limit: 256m
+
+  app:
+    <<: *app
+    build:
+      context: .
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8830/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+    depends_on:
+      pbx:
+        condition: service_healthy
+    mem_limit: 384m
+
+  # NetHunt, Finmap, Google, Telegram and the telephony provider, for a run without accounts.
+  fakes:
+    <<: *app
+    profiles: [demo]
+    command: ["fakes", "--hooks", "http://127.0.0.1:8830"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8831/health', timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    mem_limit: 256m
+
+  n8n:
+    <<: *service
+    image: n8nio/n8n:2.50.18
+    profiles: [n8n]
+    # n8n writes to its own home and to its cache.
+    read_only: false
+    environment:
+      N8N_LISTEN_ADDRESS: 127.0.0.1
+      N8N_PORT: "8833"
+      N8N_RUNNERS_BROKER_PORT: "8834"
+      N8N_SECURE_COOKIE: "false" # plain http, on this machine only
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?run make env first}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false" # the workflows read the settings below
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "168"
+      GENERIC_TIMEZONE: Europe/Kyiv
+      TZ: Europe/Kyiv
+      OFFICEIT_URL: http://127.0.0.1:8830
+      OFFICEIT_HOOK_TOKEN: ${OFFICEIT_HOOK_TOKEN:?run make env first}
+      OFFICEIT_TELEGRAM_URL: ${OFFICEIT_TELEGRAM_URL:-https://api.telegram.org}
+      OFFICEIT_TELEGRAM_BOT_TOKEN: ${OFFICEIT_TELEGRAM_BOT_TOKEN:-}
+      OFFICEIT_TELEGRAM_CHAT_ID: ${OFFICEIT_TELEGRAM_CHAT_ID:-}
+    volumes:
+      - n8n:/home/node/.n8n
+      - ./n8n:/lab:ro # `make n8n` installs the NetHunt node and the workflows from here
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8833/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 40s
+      retries: 10
+    mem_limit: 1g
+
+volumes:
+  data:
+  office:
+  calls:
+  recordings:
+  pbx-state:
+  n8n:

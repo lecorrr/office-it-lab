@@ -1,0 +1,7 @@
+# gitleaks' default rules, plus the placeholder keys that the stand-ins accept.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Placeholder keys for the stand-ins and the tests"
+regexes = ['''^(fake|test)-[a-z-]+$''', '''^123456:fake$''']

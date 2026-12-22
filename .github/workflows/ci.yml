@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.11.32"
+  N8N_VERSION: 2.50.18
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - name: Install the PBX that the call tests use
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends asterisk asterisk-moh-opsound-gsm
+          # The tests start their own, as the current user and in a folder of their own.
+          sudo systemctl disable --now asterisk
+      - run: uv sync --locked
+      - run: make check
+      - name: The generated files are up to date
+        run: |
+          uv run python n8n/build_workflows.py
+          uv run officeit crm guide --out docs/uk/nethunt.md
+          git diff --exit-code
+      - run: shellcheck pbx/entrypoint.sh tests/stack/smoke.sh
+
+  n8n:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - name: Lint, build and test the NetHunt node
+        run: node --version && make node
+      - name: Install n8n
+        run: |
+          mkdir -p "$RUNNER_TEMP/n8n" && cd "$RUNNER_TEMP/n8n"
+          npm init --yes >/dev/null
+          npm install --no-audit --no-fund node@24 "n8n@$N8N_VERSION"
+          echo "$RUNNER_TEMP/n8n/node_modules/.bin" >> "$GITHUB_PATH"
+          echo "N8N_BIN=$RUNNER_TEMP/n8n/node_modules/.bin/n8n" >> "$GITHUB_ENV"
+      - run: uv sync --locked
+      - name: Run the workflows in n8n
+        run: uv run pytest tests/n8n
+
+  stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make env
+      - run: make up
+      - name: Call the office and look for the calls in the CRM
+        run: tests/stack/smoke.sh
+      - name: The same workflows in n8n's own image
+        run: |
+          make n8n
+          set -a && . ./.env && set +a
+          answer=$(curl --fail --silent --show-error --header "X-Lead-Token: $OFFICEIT_LEAD_TOKEN" \
+            --json '{"name": "Перевірка", "phone": "050 111 22 55", "message": "CI"}' \
+            http://127.0.0.1:8833/webhook/lead)
+          test "$(jq --raw-output .status <<<"$answer")" = created
+      - name: Logs
+        if: failure()
+        run: docker compose --profile demo --profile n8n logs --no-color
+      - name: Stop the stack
+        if: always()
+        run: docker compose --profile demo --profile n8n down --volumes
+
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Audit the runtime dependencies
+        run: |
+          uv export --locked --no-default-groups --no-emit-project --format requirements-txt \
+            --output-file "$RUNNER_TEMP/requirements.txt"
+          uvx --from pip-audit==2.10.1 pip-audit --disable-pip --progress-spinner off \
+            --requirement "$RUNNER_TEMP/requirements.txt"
+      # The node ships no dependencies of its own; what it is built with stays on this side.
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: n8n/nodes-nethunt
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A fixed scanner version; .gitleaks.toml needs 8.25 or later.
+          GITLEAKS_VERSION: 8.30.1
+          # The token is read-only, so findings go to the job summary, not PR comments.
+          GITLEAKS_ENABLE_COMMENTS: "false"
