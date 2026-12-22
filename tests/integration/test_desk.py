@@ -1,5 +1,6 @@
 """The help desk: people write to the bot, technicians work in GLPI."""
 
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -13,7 +14,8 @@ from officeit.core.tickets import Status
 from officeit.fakes.agents import Laptop, report
 from officeit.fakes.glpi import FakeGlpi
 from officeit.fakes.telegram import FakeTelegram
-from officeit.fakes.world import GLPI_LOGIN, GLPI_PASSWORD
+from officeit.fakes.world import GLPI_LOGIN, GLPI_PASSWORD, serving
+from officeit.web.app import create_app
 from officeit.wiring import Office
 from tests.integration.conftest import KYIV, Clock, Lab, Run, commands
 
@@ -192,6 +194,18 @@ def test_commands_get_help_and_no_ticket(desk: Desk) -> None:
     assert desk.tickets() == []
 
 
+def test_what_cannot_be_read_is_said(desk: Desk) -> None:
+    desk.write(TARAS, "")  # a sticker, a voice message
+    assert desk.said().startswith("Прочитати можу лише текст")
+    assert desk.tickets() == []
+
+
+def test_somebody_without_a_computer(desk: Desk) -> None:
+    desk.write("pavlo.hrytsenko", "Потрібна нова миша")
+    assert desk.said("pavlo.hrytsenko").startswith("Звернення №1 прийнято. Тема: Нове обладнання.")
+    assert "Комп'ютера за цією людиною в GLPI немає." in desk.card(1)
+
+
 # What the technician does
 
 
@@ -312,6 +326,24 @@ def test_silence_for_three_days_means_that_it_works(desk: Desk) -> None:
     assert desk.status(1) is Status.CLOSED
 
 
+@pytest.mark.parametrize(
+    ("status", "said"),
+    [
+        (Status.CLOSED, "Звернення №1 уже закрито. Якщо проблема повернулася, просто напишіть."),
+        (Status.ASSIGNED, "Звернення №1 ще в роботі."),
+    ],
+)
+def test_a_press_that_comes_too_late(desk: Desk, status: Status, said: str) -> None:
+    desk.write(TARAS, "Клієнт мене не чує")
+    desk.glpi.solve(1, ANDRII, "Готово")
+    desk.round()
+    desk.tickets()[0]["status"] = status.value
+    desk.telegram.press(TARAS, "Не працює")
+    desk.round()
+    assert desk.said() == said
+    assert desk.status(1) is status
+
+
 def test_nobody_answers_for_somebody_else(desk: Desk, caplog: pytest.LogCaptureFixture) -> None:
     desk.write(TARAS, "Клієнт мене не чує")
     desk.glpi.solve(1, ANDRII, "Готово")
@@ -393,6 +425,43 @@ def test_the_administrator_hears_about_a_long_outage_once(desk: Desk) -> None:
     assert len(told) == 1
     assert "503" in told[0]
     assert desk.office.status(), "the rest of the program goes on"
+
+
+def test_what_glpi_refuses_does_not_stop_the_rest(desk: Desk) -> None:
+    desk.write(TARAS, "Клієнт мене не чує")
+    (own,) = (item for item in desk.glpi.items("ITILCategory") if item["name"] == "Завдання ІТ")
+    own["name"] = "Перейменовано"
+    desk.office.store.access.add_task("payment 7", "Оплата 100 грн: який рахунок?", desk.clock())
+    desk.glpi.write(1, ANDRII, "Дивлюся")
+    desk.round()
+    desk.round()
+    assert desk.said() == "№1, Андрій Кравець:\nДивлюся"
+    desk.clock.forward(minutes=11)
+    desk.round()
+    (told,) = (text for text in desk.telegram.admin if "не оновлюється" in text)
+    assert told.endswith("GLPI has no ITILCategory named 'Завдання ІТ'; run `officeit desk apply`")
+
+
+def test_without_a_bot_glpi_still_works(desk: Desk) -> None:
+    changes = {"telegram_bot_token": SecretStr(""), "telegram_chat_id": ""}
+    settings = desk.office.settings.model_copy(update=changes)
+    office = Office(settings, company=desk.office.company, now=desk.clock)
+    try:
+        assert not office.listens
+        office.store.access.add_task("payment 7", "Оплата 100 грн: який рахунок?", desk.clock())
+        office.work_once()
+        assert [ticket["name"] for ticket in desk.tickets()] == ["Оплата 100 грн: який рахунок?"]
+    finally:
+        office.close()
+
+
+def test_the_running_service_listens_by_itself(desk: Desk) -> None:
+    with serving(create_app(desk.office)):
+        desk.telegram.write(TARAS, "Немає інтернету")
+        deadline = time.monotonic() + 15
+        while not desk.telegram.chat(TARAS).said and time.monotonic() < deadline:
+            time.sleep(0.05)
+    assert desk.said().startswith("Звернення №1 прийнято. Тема: Інтернет.")
 
 
 def test_missed_deadlines_are_reported_once(desk: Desk) -> None:

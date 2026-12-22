@@ -5,7 +5,7 @@
 ```
 cli, web, demo      entry points: read settings, print, listen
 wiring              builds everything from the settings; nothing connects until it is used
-services            people, crm, calls, money, worker: one use case each
+services            people, crm, calls, money, desk, computers, worker: one use case each
 adapters   store    one file per outside system; SQLite
 core                rules only: no files, network, database or clock
 ```
@@ -41,6 +41,24 @@ PBX of its own gets the same callbacks and cards.
 5. Every morning at 06:30 the last 45 days are read again, because Finmap does not promise to
    repeat a webhook that was lost.
 
+## How a request for help travels
+
+1. An employee writes to the bot. The message is queued before anything is done with it, and only
+   then is Telegram told that it was read, so nothing is lost while GLPI is down.
+2. The bot serves the numbers in `people.yaml` and nobody else. The number comes from Telegram's
+   own button; a contact from somebody's address book proves nothing.
+3. A ticket is opened under an external id made of the chat and the message, so a repeated attempt
+   finds the first one. The words in `support.yaml` give the topic, and GLPI itself counts the
+   deadlines, by a calendar that is filled from `telephony.yaml`.
+4. Every 15 seconds GLPI is asked for the tickets that have changed. What a technician writes goes
+   to the person; private remarks do not.
+5. The person says whether it works. The ticket closes or opens again, and after three days of
+   silence it closes.
+
+The administrator's own tasks (access by hand, equipment, a payment to sort out, a computer with
+problems) are tickets as well. Solving the ticket confirms the task, and a task that settled itself
+closes its ticket.
+
 ## Decisions
 
 | Decision | Reason |
@@ -54,6 +72,10 @@ PBX of its own gets the same callbacks and cards.
 | Accounts that are not in `people.yaml` are reported, never closed | They may be a scanner, a shared mailbox or a mistake, and only a person knows which |
 | The whole department rings after the client's own manager | Taking turns would ring the manager who has just not answered for another 15 seconds |
 | One phone per person, and the newest registration wins | With several, a phone that lost power without signing off keeps being rung |
+| GLPI is asked for changes, and does not call us | It runs on the same machine and has no request limit. Webhooks would need an address, a secret and a queue on its side to be as reliable |
+| Only a person makes somebody a technician in GLPI | GLPI does not let the integration's account hand out such rights, and that is worth keeping: its password alone makes nobody an administrator. The plan says who should have them, and GLPI itself shows when they do |
+| One file says what a computer has to be like | The setup scripts and the morning check both read `workstations.yaml`, so they cannot disagree |
+| The setup scripts check first and change only when told to | They are run on a computer somebody may already work on. The second run changes nothing |
 | SQLite | One server, a few hundred events a day, one file to back up. Development and production run the same thing |
 | Everything a colleague reads is in Ukrainian | They read it, not the administrator. Logs, errors and code are in English |
 
@@ -65,6 +87,11 @@ PBX of its own gets the same callbacks and cards.
 | A stolen SIP password runs up a phone bill | Phones may call only the countries in `telephony.yaml` and never premium numbers. The SIP port is not open to the internet. A leaver's password stops working, and the next holder of the number gets a new one |
 | Recordings leak | Each link is signed, carries no login, and works only on the internal network or VPN. Recordings are deleted after 90 days. Whoever can open the client's card can listen, which is intended |
 | A leaver keeps access | Closing comes first in every plan, and `people review` lists what is still open |
+| A stranger or a former employee writes to the bot | It serves only the numbers of people who work here today by `people.yaml` |
+| "Support" calls and asks to install a remote control program | RustDesk asks the person every time and has no password. Other such programs are reported every morning, and the staff guide says what the administrator never asks for |
+| An installer is replaced on its way | What does not come from winget or apt is checked by its hash in `workstations.yaml` |
+| A laptop is stolen | Its disk is encrypted and the screen locks after ten minutes. The person has no administrator rights on it, and the article for staff says whom to call at once |
+| Somebody sends GLPI a false report about a computer | Agents report without a password, so whoever reaches the address can. A false report hides a problem and opens nothing; the address stays on the office network or VPN |
 | Secrets end up in logs | Tokens are in addresses, so access logs are off and httpx is quietened. First passwords are shown once and stored nowhere |
 | Emergency calls are blocked by a restriction | 101 to 104 and 112 are dialled from every phone, and no extension may use those numbers |
 
@@ -90,6 +117,10 @@ its day comes. The morning round moves overdue plans to the next day, so this ma
 integration was down on that day. If Finmap confirms such plans by itself, unpaid invoices would
 then look paid, and plans need a date further ahead.
 
+About computers, two things have not been seen on real hardware yet: BitLocker with a TPM, and
+RustDesk through the company's server between two networks. The bot has only talked to a stand-in
+for Telegram.
+
 The setup itself has one known limit: a call that a manager transfers to a colleague is recorded
 under whoever answered first.
 
@@ -99,6 +130,9 @@ under whoever answered first.
 - **A field renamed in NetHunt:** its `name` in `company/nethunt.yaml`. The code uses the keys.
 - **A new department on the phone:** a queue in `company/telephony.yaml`, a digit in `menu`, and
   the queue in the roles that answer it. `make up` speaks the new announcements.
+- **A new topic for the help desk:** a block in `company/support.yaml`; an article for it is a file
+  in `company/articles/`. `officeit desk apply` puts both into GLPI.
+- **A program on every computer:** a line in `company/workstations.yaml`.
 - **Another telephony provider:** a reader in `adapters/providers.py` that returns a `Call`.
 - **A system with an API for users:** an adapter like `adapters/google.py` and its steps in
   `core/access.py`.

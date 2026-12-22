@@ -5,16 +5,18 @@
 [Українською](README.uk.md)
 
 The IT department of a small B2B company as code: who has access to what, how the CRM is set
-up, how the phones ring, and how a payment finds its deal. The company, Autolan, is invented:
-twelve people who sell cars and arrange their transport. Its systems are the ones such firms in
-Ukraine use: Google Workspace, NetHunt CRM, Finmap, an Asterisk PBX, n8n and Telegram.
+up, how the phones ring, how a payment finds its deal, and who helps when something breaks. The
+company, Autolan, is invented: twelve people who sell cars and arrange their transport. Its
+systems are the ones such firms in Ukraine use: Google Workspace, NetHunt CRM, Finmap, an Asterisk
+PBX, a GLPI help desk, n8n and Telegram.
 
 ```mermaid
 flowchart LR
-  yaml["company/*.yaml<br/>people, roles, CRM, phones, money"] --> app
+  yaml["company/<br/>people, roles, CRM, phones,<br/>money, support, computers"] --> app
   subgraph office["One small server"]
     app["officeit<br/>command line, webhooks, worker"]
     pbx["Asterisk PBX"]
+    glpi["GLPI help desk"]
     n8n["n8n + NetHunt node"]
   end
   phones(("Clients<br/>and phones")) <--> pbx
@@ -23,7 +25,9 @@ flowchart LR
   app <--> nethunt["NetHunt CRM"]
   app <--> finmap["Finmap"]
   app --> google["Google Workspace"]
-  app --> telegram["Telegram"]
+  staff(("Employees")) <--> telegram["Telegram bot"] <--> app
+  app <-- "tickets, equipment" --> glpi
+  computers["Work computers"] -- "what is on them" --> glpi
   n8n <--> nethunt
   site["Website form"] --> n8n
 ```
@@ -32,7 +36,10 @@ flowchart LR
 
 | When | What happens |
 |---|---|
-| Somebody joins or leaves | One line in `people.yaml` and `officeit people apply`: Google account, groups, extension, and tasks for the systems that have no API for users. A leaver is signed out everywhere and their clients and open deals go to their manager |
+| Somebody joins or leaves | One line in `people.yaml` and `officeit people apply`: Google account, groups, extension, and tasks for the systems that have no API for users. A leaver is signed out everywhere, their clients and open deals go to their manager, and the laptop and headset they still have are on the list |
+| Somebody needs help | They tell a Telegram bot in their own words. A ticket opens in GLPI with a topic, deadlines in working time, and a card for the technician: who it is, what computer they have, what is wrong with it, how to connect. Answers come back to the same chat, and the person says whether it works now |
+| A new computer | `officeit desk kit LT-014 maksym.rudenko` packs scripts for Windows and Ubuntu that check it against the company's standard and set it up: programs, disk encryption, firewall, updates, screen lock, an account without administrator rights, the GLPI agent and RustDesk |
+| A computer falls behind | Every morning what the agents report is compared with the same standard. Each computer that fails becomes a ticket, which closes by itself once it is fixed |
 | A manager asks who has access | `officeit people review` lists leavers who are not closed, accounts nobody owns, missing two-step sign-in and administrator rights outside IT |
 | A client calls | The PBX asks whose client it is and rings that manager first, then the department. New callers get a voice menu in Ukrainian. The call and its recording appear on the client's card in NetHunt |
 | Nobody answers | The client is owed a call back within 15 working minutes. If it does not happen, the head of the department hears about it in Telegram, once |
@@ -47,7 +54,7 @@ make install
 make demo
 ```
 
-plays one working day against stand-ins for every outside system, in two seconds, with no
+plays one working day against stand-ins for every outside system, in a few seconds, with no
 accounts and no Docker. An excerpt:
 
 ```
@@ -59,6 +66,10 @@ accounts and no Docker. An excerpt:
        ...
 10:25  Минуло 15 хвилин, а клієнту не передзвонили
        Telegram: Клієнту не передзвонили: +380 50 111 22 33. Телефонував 21.12 о 10:05, ...
+11:05  Тарас пише боту: «Клієнт мене не чує, гарнітура нова»
+       Звернення №1 прийнято. Тема: Телефонія.
+       Відповімо до 11:20, вирішимо до 13:05.
+       ...
 11:40  Банк передав у Finmap оплату: «Оплата зг. рах. № АЛ-1042, без ПДВ»
        Угода «Автовоз на березень»: стадія «Оплачено», сплачено 94500.00 грн
 ```
@@ -74,14 +85,27 @@ docker compose exec app officeit status
 
 `--answer` picks up from a stand-in phone. To hear it on a real one, register a softphone at
 `127.0.0.1:5060` as `202` with the password from `officeit phones password 202`, and leave the
-option out. `make n8n` adds n8n with the workflows at http://127.0.0.1:8833; it builds the NetHunt
-node first, which takes Node 22.18 or later.
+option out.
+
+`make desk` adds a real GLPI at http://127.0.0.1:8835 and sets it up; it prints the first password
+of its administrator, `andrii.kravets`, once. Then ask for help as an employee:
+
+```
+docker compose exec app officeit desk write iryna.savchuk "Не друкує принтер"
+docker compose exec app officeit desk write iryna.savchuk --share-number
+docker compose exec app officeit desk chat iryna.savchuk
+```
+
+`make remote` starts the company's own RustDesk server. `make n8n` adds n8n with the workflows at
+http://127.0.0.1:8833; it builds the NetHunt node first, which takes Node 22.18 or later.
 
 ## How it is checked
 
 | Part | Checked against |
 |---|---|
 | Telephony | A real Asterisk 20 with the shipped configuration. A small SIP phone in the tests places the calls, presses keys and recognises which announcement it hears: over 30 scenarios, from a manager who does not pick up to a stolen password calling a premium number |
+| Help desk | A real GLPI 11: in the pipeline an employee asks the bot, a technician answers in GLPI and the employee confirms. The same contract tests run on GLPI and on its stand-in. Telegram is a stand-in |
+| Computers | The kit sets up the pipeline's own machines, an Ubuntu 24.04 and a Windows Server 2025, with the real programs. They have no TPM, so BitLocker is only checked on an invented Windows |
 | n8n node and workflows | A real n8n 2.50 with the node installed as a community package |
 | NetHunt, Finmap, Google | Stand-ins written from the published API documentation, over real HTTP. They lose answers, throttle and forget webhooks on purpose |
 | The assumptions behind the stand-ins | `make live` runs the same contract tests against the real NetHunt and Finmap. **Not run yet**: it needs accounts with both. [ARCHITECTURE.md](ARCHITECTURE.md#what-is-assumed) lists what it will settle |
@@ -93,19 +117,18 @@ node first, which takes Node 22.18 or later.
 
 | Path | What is there |
 |---|---|
-| `company/` | The company itself: people, roles, phones, money and the CRM's description |
-| `src/officeit/` | `core` (rules, no I/O), `adapters` (one file per outside system), `store` (SQLite), `services`, `web`, `fakes` |
+| `company/` | The company itself: people, roles, phones, money, the CRM's description, the help desk with its articles, and what a computer has to be like |
+| `src/officeit/` | `core` (rules, no I/O), `adapters` (one file per outside system), `store` (SQLite), `services`, `web`, `fakes`, and `kit`, the setup scripts for computers |
 | `pbx/` | The PBX image, its configuration and the script that speaks the announcements |
+| `glpi/` | The three settings that GLPI's own image needs here |
 | `n8n/` | The [NetHunt node for n8n](n8n/nodes-nethunt) and three workflows |
-| `docs/runbooks/` | What to do when: [a person joins or leaves](docs/runbooks/people.md), [the phones are down](docs/runbooks/phones.md), [the integration falls behind](docs/runbooks/integration.md), [a vendor has to fix it](docs/runbooks/vendors.md) |
-| `docs/uk/` | For the staff, in Ukrainian: [phones](docs/uk/telephony.md), [first day](docs/uk/first-day.md), [NetHunt setup](docs/uk/nethunt.md) |
+| `docs/runbooks/` | What to do when: [a person joins or leaves](docs/runbooks/people.md), [the phones are down](docs/runbooks/phones.md), [the help desk](docs/runbooks/desk.md), [the integration falls behind](docs/runbooks/integration.md), [a vendor has to fix it](docs/runbooks/vendors.md) |
+| `docs/uk/` | For the staff, in Ukrainian: [phones](docs/uk/telephony.md), [first day](docs/uk/first-day.md), [asking for help](docs/uk/support.md), [NetHunt setup](docs/uk/nethunt.md) |
 
 [ARCHITECTURE.md](ARCHITECTURE.md) explains the decisions, the threat model and how to extend it.
 
 ## Next
 
-- 0.2: support desk and workstations: tickets, equipment and licences in GLPI, Windows and
-  Ubuntu set up by script, remote help.
 - 0.3: a run on real NetHunt and Finmap accounts, a scenario in Make, and sorting of support
   requests by a local model.
 

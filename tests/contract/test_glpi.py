@@ -83,6 +83,17 @@ def test_a_second_setup_changes_nothing(glpi: Glpi, company: Company) -> None:
     assert DeskSetup(company, glpi).plan() == []
 
 
+@pytest.mark.parametrize("page", [1, 3])
+def test_a_list_longer_than_a_page(
+    glpi: Glpi, company: Company, monkeypatch: pytest.MonkeyPatch, page: int
+) -> None:
+    """A last page that is full has another one after it, which does not exist."""
+    monkeypatch.setattr("officeit.adapters.glpi._PAGE", page)
+    names = [item["name"] for item in glpi.all("ITILCategory")]
+    assert len(names) == len(set(names))
+    assert {topic.name for topic in company.support.topics.values()} <= set(names)
+
+
 def test_its_clock_is_the_companys(glpi: Glpi) -> None:
     glpi.check_clock(_now())
 

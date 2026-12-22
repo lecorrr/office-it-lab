@@ -6,14 +6,17 @@ The running service notices a changed file by itself.
 
 ## Joins
 
-1. Add a line with their login, name, role, manager, first day and extension. The next free
-   extension is the one after the department's last; 101 to 104 and 112 are refused.
+1. Add a line with their login, name, role, manager, first day, extension and work mobile. The
+   next free extension is the one after the department's last; 101 to 104 and 112 are refused.
 2. `officeit people plan --on 2027-01-12` shows what will happen on that day.
 3. On their first day: `officeit people apply`. It prints a first Google password, once. Give it
    to them in person or by phone, not by email.
 4. Do what `officeit tasks list` asks for in NetHunt and Finmap, and confirm each with
-   `officeit tasks done NUMBER`.
-5. `officeit phones password 205` for their softphone, and `docs/uk/first-day.md` for the rest.
+   `officeit tasks done NUMBER`. With a help desk each task is a ticket in GLPI too, and solving it
+   there is enough.
+5. Prepare a computer: `officeit desk kit LT-014 maksym.rudenko`, then the steps in its
+   `README.txt`. The task closes once GLPI shows a computer that belongs to them.
+6. `officeit phones password 205` for their softphone, and `docs/uk/first-day.md` for the rest.
 
 ## Changes role
 
@@ -25,7 +28,8 @@ Change `role`. The plan moves the account, swaps the groups and asks for new acc
    the account is still open.
 2. The day after, `officeit people apply`. For somebody who has to go at once, set `end` to
    yesterday.
-3. Confirm the manual tasks, collect the laptop and phone.
+3. Confirm the manual tasks and collect what the task about equipment lists. It closes when GLPI
+   no longer shows anything as theirs, so take each item off their name there.
 4. `officeit people review` must not mention them.
 
 Google keeps a suspended account's mail. Hand the mailbox over and delete the account when the

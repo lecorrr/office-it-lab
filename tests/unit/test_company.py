@@ -40,6 +40,16 @@ def files(tmp_path: Path) -> Path:
         ("nethunt.yaml", "type: select, options: [Сайт, ", "type: text, options: [Сайт, ",
          "options belong to a select"),
         ("nethunt.yaml", "time_zone: Europe/Kyiv", "time_zone: [", "is not valid YAML"),
+        ("people.yaml", "+380670002203", "+380670002202", "share the mobile"),
+        ("support.yaml", "level: urgent", "level: urgently", "unknown level 'urgently'"),
+        ("support.yaml", "article: no-sound", "article: no-noise",
+         "'no-noise', which does not exist"),
+        ("support.yaml", "default_topic: other", "default_topic: others",
+         "default topic 'others' is not described"),
+        ("support.yaml", "solve_min: 120", "solve_min: 15", "solved before it is answered"),
+        ("workstations.yaml", "id: Google.Chrome", "name: Google.Chrome", "Extra inputs"),
+        ("articles/no-sound.md", "topic: telephony", "topic: phones", "unknown topic 'phones'"),
+        ("articles/no-sound.md", "---\ntopic", "topic", "no-sound"),
     ],
 )  # fmt: skip
 def test_a_mistake_is_named(files: Path, name: str, old: str, new: str, message: str) -> None:

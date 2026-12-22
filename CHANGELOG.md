@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.0 (2026-12-23)
+
+- Help desk: a Telegram bot for the staff and GLPI for the technicians, with topics, deadlines in
+  working time, articles, a card about the person and their computer, and a weekly report. The
+  administrator's tasks are tickets there as well.
+- Computers: a kit that checks and sets up Windows and Ubuntu, a morning check of what the GLPI
+  agents report, and the company's own RustDesk server.
+- People: equipment to return and computers to prepare are in the plan, and so is who works in
+  GLPI.
+- `make env` adds what a new version needs to an existing `.env`.
+- Upgrading: run `make env`, then `make up`. Everyone in `people.yaml` can now have a `mobile`; the
+  bot knows them by it.
+
 ## 0.1.0 (2026-12-22)
 
 - People and access: one plan for joiners, movers and leavers across Google Workspace, the PBX
