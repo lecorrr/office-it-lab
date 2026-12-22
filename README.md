@@ -27,7 +27,7 @@ flowchart LR
   app --> google["Google Workspace"]
   staff(("Employees")) <--> telegram["Telegram bot"] <--> app
   app <-- "tickets, equipment" --> glpi
-  computers["Work computers"] -- "what is on them" --> glpi
+  computers["Work computers<br/>with GLPI agents"] --> glpi
   n8n <--> nethunt
   site["Website form"] --> n8n
 ```
@@ -110,7 +110,7 @@ http://127.0.0.1:8833; it builds the NetHunt node first, which takes Node 22.18 
 |---|---|
 | Telephony | A real Asterisk 20 with the shipped configuration. A small SIP phone in the tests places the calls, presses keys and recognises which announcement it hears: over 30 scenarios, from a manager who does not pick up to a stolen password calling a premium number |
 | Help desk | A real GLPI 11: in the pipeline an employee asks the bot, a technician answers in GLPI and the employee confirms. The same contract tests run on GLPI and on its stand-in. Telegram is a stand-in |
-| Computers | The kit sets up the pipeline's own machines, an Ubuntu 24.04 and a Windows Server 2025, with the real programs. They have no TPM, so BitLocker is only checked on an invented Windows |
+| Computers | The scripts set up the pipeline's own machines, an Ubuntu 24.04 with every program and a Windows Server 2025. What a server may lack, a TPM for BitLocker and winget, is checked on an invented Windows only |
 | n8n node and workflows | A real n8n 2.50 with the node installed as a community package |
 | NetHunt, Finmap, Google | Stand-ins written from the published API documentation, over real HTTP. They lose answers, throttle and forget webhooks on purpose |
 | The assumptions behind the stand-ins | `make live` runs the same contract tests against the real NetHunt and Finmap. **Not run yet**: it needs accounts with both. [ARCHITECTURE.md](ARCHITECTURE.md#what-is-assumed) lists what it will settle |

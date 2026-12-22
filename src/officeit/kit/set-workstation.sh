@@ -228,8 +228,10 @@ fix_rustdesk() {
 }
 
 check_encryption() {
-    lsblk --inverse --noheadings --output TYPE "$(findmnt --noheadings --nofsroot --output SOURCE /)" \
-        | grep --line-regexp crypt > /dev/null \
+    local root layers
+    root=$(findmnt --noheadings --output MAJ:MIN / | tr --delete ' ')
+    layers=$(lsblk --inverse --noheadings --output TYPE "/dev/block/$root") || return
+    grep --quiet --word-regexp crypt <<< "$layers" \
         || echo "диск не зашифровано: це вибирають, коли встановлюють Ubuntu"
 }
 

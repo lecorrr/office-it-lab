@@ -43,8 +43,8 @@ not.
 3. `make desk` starts GLPI on this machine only. For the office put a reverse proxy with a
    certificate in front of port 8835, and write its address into `inventory_url` in
    `workstations.yaml`: the computers' agents report there.
-4. Back up the volumes `glpi-db` and `glpi`:
-   `docker compose exec glpi-db sh -c 'mariadb-dump --user=glpi --password="$MARIADB_PASSWORD" glpi' > glpi.sql`
+4. Back up GLPI's database, and the volume `glpi` with its key and attachments:
+   `docker compose --profile desk exec -T glpi-db sh -c 'mariadb-dump --user=glpi --password="$MARIADB_PASSWORD" glpi' > glpi.sql`
 
 ## Remote help
 
