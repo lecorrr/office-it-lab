@@ -226,11 +226,20 @@ def test_a_new_glpi_is_prepared_by_its_console(company: Company, tmp_path: Path)
         'case "$*" in *user:create*"$KNOWN"*) exit 1 ;; esac\n'
     )
     stub.chmod(0o755)
+    mysql = tmp_path / "mysql"
+    mysql.write_text('#!/bin/sh\n{ echo "$MYSQL_PWD $*"; cat; } >> "$ASKED"\n')
+    mysql.chmod(0o755)
+    names = ("HOST", "PORT", "USER", "PASSWORD", "NAME")
+    database = {f"GLPI_DB_{name}": f"the-{name.lower()}" for name in names}
+    andrii = company.person(ANDRII).model_copy(update={"name": "Андрій Кра'вець"})
+    others = tuple(person for person in company.people if person.login != ANDRII)
+    company = company.model_copy(update={"people": (*others, andrii)})
 
     def run(known: str) -> tuple[str, list[str]]:
         asked.write_text("")
         script = console_script(company, TODAY, "http://127.0.0.1:8835", "officeit", "pass word")
-        env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "ASKED": str(asked), "KNOWN": known}
+        path = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
+        env = {**path, **database, "ASKED": str(asked), "KNOWN": known}
         done = subprocess.run(
             ["/bin/sh"], input=script, env=env, capture_output=True, text=True, check=True
         )
@@ -245,6 +254,15 @@ def test_a_new_glpi_is_prepared_by_its_console(company: Company, tmp_path: Path)
     assert commands.index("user:grant andrii.kravets --profile=4 --entity=0 --recursive") < (
         commands.index("user:disable glpi")
     )
+
+    login = commands.index(
+        "the-password --default-character-set=utf8mb4 --host=the-host --port=the-port"
+        " --user=the-user the-name"
+    )
+    assert commands[login + 1 : login + 3] == [
+        "UPDATE glpi_users SET profiles_id = 4, firstname = 'Андрій', realname = 'Кра''вець',",
+        "    mobile = '+380670002601' WHERE name = 'andrii.kravets';",
+    ]
 
     said, commands = run(known="--password")
     assert said == "", "nobody's password is changed the second time"

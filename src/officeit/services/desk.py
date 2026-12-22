@@ -411,7 +411,8 @@ class DeskService:
             (computer, review_computer(standard, computer, self._now(), phone=phone))
             for computer in self._glpi.computers(of=person.login)
         ]
-        before = [(ticket.id, ticket.title, ticket.opened_at) for ticket in earlier]
+        zone = self._local_now().tzinfo
+        before = [(old.id, old.title, old.opened_at.astimezone(zone)) for old in earlier]
         content = replies.card(person, self._company.role_of(person), computers, before)
         self._glpi.add_note(ticket_id, content, private=True)
 

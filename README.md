@@ -47,6 +47,11 @@ flowchart LR
 | The CRM drifts or fills with junk | `officeit crm check` compares the live workspace with its description; `officeit crm audit` finds duplicates, wrong numbers, forgotten deals and records without an owner |
 | A lead comes from the website | n8n checks it, finds or creates the contact and leaves the message on it |
 
+What the technician sees when Iryna writes to the bot that her client cannot hear her. The card in
+the dashed box is for them only:
+
+![A ticket in GLPI: the request, the card about Iryna and her laptop, and the conversation](docs/images/ticket.png)
+
 ## See it work
 
 ```

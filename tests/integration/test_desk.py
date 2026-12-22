@@ -162,6 +162,15 @@ def test_the_next_messages_are_added_until_it_is_solved(desk: Desk) -> None:
     assert "Раніше: №1 Клієнт мене не чує (21.12)" in desk.card(2)
 
 
+def test_the_card_goes_by_the_clock_on_the_wall(desk: Desk) -> None:
+    desk.clock.moment = datetime(2026, 12, 22, 0, 30, tzinfo=KYIV)  # in UTC it is still the 21st
+    desk.write(TARAS, "Клієнт мене не чує")
+    desk.write(TARAS, "А ще не друкує принтер")
+    desk.telegram.press(TARAS, "Це інше питання")
+    desk.round()
+    assert "Раніше: №1 Клієнт мене не чує (22.12)" in desk.card(2)
+
+
 def test_a_screenshot_goes_along(desk: Desk) -> None:
     desk.write(TARAS, "", photo=PICTURE)
     (document,) = desk.glpi.items("Document")

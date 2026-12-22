@@ -105,6 +105,8 @@ def test_a_new_ticket(glpi: Glpi) -> None:
     assert (ticket.status, ticket.external_id) == (Status.NEW, request.external_id)
     assert abs(ticket.opened_at - _now()) < timedelta(minutes=1)
     assert glpi.requester(ticket.id) == TARAS
+    (shown,) = glpi.all("Ticket", id=ticket.id)
+    assert shown["users_id_recipient"] == TARAS, "the words are not signed as the integration's"
 
 
 def test_a_repeated_request_finds_the_first_ticket(glpi: Glpi) -> None:

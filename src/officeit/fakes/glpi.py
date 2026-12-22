@@ -33,6 +33,7 @@ _LINKS = {
     "knowbaseitemcategories_id": "KnowbaseItemCategory",
     "states_id": "State",
     "holidays_id": "Holiday",
+    "users_id_recipient": "User",
 }
 # The field that ties a part to its parent, when it is not `items_id`.
 _PARENTS = {
@@ -48,7 +49,7 @@ _DEFAULTS: dict[str, Item] = {
         "status": _NEW, "externalid": None, "itilcategories_id": 0, "time_to_own": None,
         "time_to_resolve": None, "takeintoaccountdate": None, "solvedate": None,
         "closedate": None, "slas_id_tto": 0, "slas_id_ttr": 0, "urgency": 3, "type": 1,
-        "is_deleted": 0,
+        "is_deleted": 0, "users_id_recipient": 0,
     },
     "User": {"firstname": None, "realname": None, "mobile": None, "is_active": 1},
     "Computer": {**_EQUIPMENT, "last_inventory_update": None},
@@ -333,6 +334,8 @@ class FakeGlpi:
         if "_users_id_requester" in values:
             person = {"tickets_id": ticket["id"], "users_id": values["_users_id_requester"]}
             self._add("Ticket_User", {**person, "type": 1})
+        if "_skip_auto_assign" not in values:
+            ticket["users_id_recipient"] = self.user(self._login)
         self._set_deadlines(ticket)
 
     def _user_added(self, user: Item, _values: Item) -> None:

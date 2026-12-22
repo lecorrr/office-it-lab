@@ -162,7 +162,10 @@ class Glpi:
             "urgency": ticket.urgency,
         }
         if ticket.login is not None:
-            values["_users_id_requester"] = self.id_of("User", ticket.login)
+            person = self.id_of("User", ticket.login)
+            values["_users_id_requester"] = person
+            # The words are theirs too. GLPI would sign them with the integration's name.
+            values |= {"users_id_recipient": person, "_skip_auto_assign": 1}
         return self.add("Ticket", **values)
 
     def has_ticket(self, external_id: str) -> bool:
