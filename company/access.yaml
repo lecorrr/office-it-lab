@@ -1,0 +1,69 @@
+# What each role gets. NetHunt and Finmap have no API for users, so access there becomes a
+# task for the administrator; everything else is applied by `officeit people apply`.
+domain: autolan.example
+# Emergency administrator accounts. Never changed by the tool, only reported on.
+break_glass: [emergency.admin]
+everyone: [all]
+# `people apply` refuses to close more people than this in one run, so a damaged
+# people.yaml cannot lock the company out.
+max_closures: 2
+roles:
+  director:
+    title: Директор
+    department: Керівництво
+    org_unit: /Керівництво
+    groups: [management]
+    nethunt: Адміністратор
+    finmap: Власник
+    phone: {outside: true}
+  sales_lead:
+    title: Керівник відділу продажу
+    department: Продажі
+    org_unit: /Продажі
+    groups: [management, sales]
+    nethunt: Керівник
+    phone: {queues: [sales], outside: true}
+  sales_manager:
+    title: Менеджер з продажу
+    department: Продажі
+    org_unit: /Продажі
+    groups: [sales]
+    nethunt: Менеджер
+    phone: {queues: [sales], outside: true}
+  logistics_lead:
+    title: Керівник відділу логістики
+    department: Логістика
+    org_unit: /Логістика
+    groups: [management, logistics]
+    nethunt: Керівник
+    phone: {queues: [logistics], outside: true}
+  logistics_manager:
+    title: Менеджер з логістики
+    department: Логістика
+    org_unit: /Логістика
+    groups: [logistics]
+    nethunt: Менеджер
+    phone: {queues: [logistics], outside: true}
+  accountant:
+    title: Бухгалтер
+    department: Бухгалтерія
+    org_unit: /Бухгалтерія
+    groups: [accounting]
+    nethunt: Перегляд
+    finmap: Бухгалтер
+    phone: {queues: [accounting]}
+  marketer:
+    title: Маркетолог
+    department: Маркетинг
+    org_unit: /Маркетинг
+    groups: [marketing]
+    nethunt: Перегляд
+  it_admin:
+    title: Системний адміністратор
+    department: ІТ
+    org_unit: /ІТ
+    groups: [it]
+    nethunt: Адміністратор
+    finmap: Адміністратор
+    phone: {outside: true}
+    google_admin: true

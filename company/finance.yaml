@@ -1,0 +1,12 @@
+# How deals turn into money in Finmap. Labels are the ones shown in Finmap's settings.
+currency: UAH
+account: Розрахунковий рахунок
+default_category: Інші доходи
+categories:
+  Доставка авто: Перевезення
+  Підбір авто: Комісія за підбір
+  Супровід імпорту: Митні послуги
+stages:
+  invoiced: Рахунок виставлено
+  paid: Оплачено
+  closed: [Оплачено, Програно, Скасовано]

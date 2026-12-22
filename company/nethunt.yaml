@@ -1,0 +1,52 @@
+# The NetHunt workspace. NetHunt's API can read folder and field names but not create them,
+# so `officeit crm guide` prints the steps to click through and `officeit crm check`
+# compares the live workspace with this file.
+time_zone: Europe/Kyiv
+folders:
+  companies:
+    name: Компанії
+    purpose: Клієнти та перевізники, з якими працює компанія.
+    fields:
+      title: {name: Name, type: text, required: true, note: Коротка назва без форми власності}
+      code: {name: ЄДРПОУ, type: text, required: true}
+      kind: {name: Тип, type: select, required: true, options: [Автодилер, Автопарк, СТО, Перевізник]}
+      manager: {name: Менеджер, type: user, required: true}
+  contacts:
+    name: Контакти
+    purpose: Люди, з якими ми розмовляємо. За телефоном звідси АТС впізнає клієнта.
+    fields:
+      title: {name: Name, type: text, required: true, note: Прізвище та ім'я}
+      phone: {name: Телефон, type: phone, required: true, note: У форматі +380XXXXXXXXX}
+      email: {name: Email, type: email}
+      company: {name: Компанія, type: link}
+      manager: {name: Менеджер, type: user, required: true}
+      source: {name: Джерело, type: select, options: [Сайт, Телефон, Рекомендація, Виставка]}
+  deals:
+    name: Угоди
+    purpose: Замовлення від першої розмови до оплати.
+    fields:
+      title: {name: Name, type: text, required: true}
+      company: {name: Компанія, type: link, required: true}
+      service: {name: Послуга, type: select, required: true, options: [Доставка авто, Підбір авто, Супровід імпорту]}
+      stage: {name: Стадія, type: select, required: true, options: [Нова, Прорахунок, Договір, Рахунок виставлено, Оплачено, Програно, Скасовано]}
+      amount: {name: Сума, type: number, note: "У гривнях, з ПДВ"}
+      manager: {name: Менеджер, type: user, required: true}
+      invoice: {name: Номер рахунку, type: text}
+      due_on: {name: Оплатити до, type: date}
+      paid: {name: Сплачено, type: number, note: Заповнює інтеграція з Finmap}
+      paid_on: {name: Дата оплати, type: date, note: Заповнює інтеграція з Finmap}
+      next_step_on: {name: Наступний крок, type: date, note: Дата наступної дії менеджера}
+roles:
+  Адміністратор: Усі папки, поля, автоматизації та користувачі.
+  Керівник: Усі записи свого відділу, звіти, зміна відповідального.
+  Менеджер: "Свої записи: перегляд, створення, зміна. Без видалення та експорту."
+  Перегляд: Перегляд без змін.
+automations:
+  - name: Угода змінила стадію
+    folder: deals
+    when: Змінено поле «Стадія», «Сума» або «Оплатити до»
+    then: [Make an API call на адресу інтеграції з ідентифікатором запису]
+  - name: Змінено контакт
+    folder: contacts
+    when: Запис створено або змінено поле «Телефон» чи «Менеджер»
+    then: [Make an API call на адресу інтеграції з ідентифікатором запису]

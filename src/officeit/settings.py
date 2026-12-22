@@ -1,0 +1,66 @@
+"""Settings from the environment (OFFICEIT_*) or a .env file."""
+
+from pathlib import Path
+
+from pydantic import Field, SecretStr, ValidationError
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from officeit.adapters import finmap, google, nethunt, telegram
+from officeit.errors import ConfigError
+
+_NOT_SET = SecretStr("")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="OFFICEIT_", env_file=".env", extra="ignore")
+
+    company_dir: Path = Path("company")
+    data_dir: Path = Path("var")
+    public_url: str = "http://127.0.0.1:8830"
+    # Part of the webhooks' addresses, and what signs the links to recordings.
+    hook_token: SecretStr = _NOT_SET
+
+    nethunt_email: str = ""
+    nethunt_api_key: SecretStr = _NOT_SET
+    nethunt_url: str = nethunt.BASE_URL
+    nethunt_monthly_calls: int = Field(default=1000, ge=0)  # 0: the plan has no limit
+
+    finmap_api_key: SecretStr = _NOT_SET
+    finmap_url: str = finmap.BASE_URL
+
+    google_key_file: Path | None = None
+    google_admin: str = ""
+    google_token: SecretStr = _NOT_SET  # a ready token instead of a key file, for the test double
+    google_url: str = google.BASE_URL
+
+    telegram_bot_token: SecretStr = _NOT_SET
+    telegram_chat_id: str = ""
+    telegram_url: str = telegram.BASE_URL
+
+    pbx_url: str = "http://127.0.0.1:8088"
+    pbx_password: SecretStr = _NOT_SET
+    pbx_office_dir: Path = Path("var/pbx/office")
+    pbx_spool_dir: Path = Path("var/pbx/calls")
+    pbx_recordings_dir: Path = Path("var/pbx/recordings")
+    pbx_route_url: str = "http://127.0.0.1:8830/pbx/route"
+    trunk_host: str = "127.0.0.1"
+    trunk_port: int = 5060
+    trunk_username: str = ""
+    trunk_password: SecretStr = _NOT_SET
+
+    def secret(self, name: str) -> str:
+        """A secret that the current command cannot do without."""
+        value = getattr(self, name)
+        if not isinstance(value, SecretStr) or not value.get_secret_value():
+            raise ConfigError(f"OFFICEIT_{name.upper()} is not set")
+        return value.get_secret_value()
+
+
+def load_settings() -> Settings:
+    try:
+        return Settings()
+    except ValidationError as error:
+        problems = "; ".join(
+            f"OFFICEIT_{str(item['loc'][0]).upper()}: {item['msg']}" for item in error.errors()
+        )
+        raise ConfigError(problems) from error

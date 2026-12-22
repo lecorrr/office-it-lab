@@ -1,0 +1,30 @@
+time_zone: Europe/Kyiv
+main_number: "+380440000100"
+hours: {days: [mon, tue, wed, thu, fri], open: "09:00", close: "18:00"}
+closed_dates: [2026-12-25, 2027-01-01]
+# Spoken by the voice menu. The PBX image turns these into audio when it is built.
+texts:
+  greeting: >-
+    Вітаємо! Ви зателефонували до компанії Автолан. Розмову може бути записано.
+  menu: >-
+    Щоб поговорити з відділом продажу, натисніть один. З відділом логістики, натисніть два.
+    З бухгалтерією, натисніть три. Або залишайтеся на лінії.
+  busy: >-
+    Зараз усі менеджери розмовляють. Ми бачимо ваш номер і зателефонуємо вам найближчим часом.
+  closed: >-
+    Вітаємо! Ви зателефонували до компанії Автолан. Зараз ми не працюємо.
+    Ми бачимо ваш номер і зателефонуємо вам на початку робочого дня.
+menu: {"1": sales, "2": logistics, "3": accounting}
+default_queue: sales
+queues:
+  sales: {name: Відділ продажу, lead: olena.kovalchuk, wait_s: 45}
+  logistics: {name: Відділ логістики, lead: nadiia.tkach, wait_s: 45}
+  accounting: {name: Бухгалтерія, lead: larysa.shevchuk, wait_s: 45}
+# Countries our phones may call. Anything else is refused, which is what stops a stolen SIP
+# password from running up a bill.
+allowed_prefixes: ["+380", "+48", "+49", "+370", "+1"]
+# A client the CRM knows is put through to their own manager first, for this long.
+manager_ring_s: 15
+# A missed call must be returned within this many working minutes, or the lead hears of it.
+callback_within_min: 15
+recordings_keep_days: 90

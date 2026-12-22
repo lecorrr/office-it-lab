@@ -1,0 +1,249 @@
+"""Builds the program from its settings. Nothing connects anywhere until it is used."""
+
+import logging
+import time
+from collections.abc import Callable, Generator
+from datetime import UTC, date, datetime
+from functools import cached_property
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from officeit.adapters.asterisk import Pbx, Spool, asterisk_api
+from officeit.adapters.finmap import Finmap, finmap_api
+from officeit.adapters.google import Directory, ServiceAccount, google_api
+from officeit.adapters.http import Api
+from officeit.adapters.nethunt import NetHunt, nethunt_api
+from officeit.adapters.telegram import LogNotifier, Notifier, Telegram, telegram_api
+from officeit.company import load_company
+from officeit.core.company import Company
+from officeit.errors import BudgetError, ConfigError
+from officeit.pbx import PbxOptions, Trunk
+from officeit.services import calls, money
+from officeit.services.calls import CallService
+from officeit.services.crm import CrmService
+from officeit.services.money import MoneyService
+from officeit.services.people import PeopleService
+from officeit.services.status import Status, read_status
+from officeit.services.worker import DailyTask, Worker
+from officeit.settings import Settings
+from officeit.store import Database, Job, Store, UsageStore
+
+# What is left of the month's requests is kept for calls and payments, not for copies and audits.
+_RESERVED_SHARE = 0.2
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def set_up_logging() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    # It logs full addresses, and Telegram's carry the bot's token.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+class MonthlyMeter:
+    def __init__(
+        self, usage: UsageStore, system: str, limit: int, now: Callable[[], datetime]
+    ) -> None:
+        self._usage = usage
+        self._system = system
+        self._limit = limit
+        self._now = now
+
+    def spend(self, *, urgent: bool) -> None:
+        now = self._now()
+        used = self._usage.this_month(self._system, now)
+        if self._limit and not urgent and used >= self._limit * (1 - _RESERVED_SHARE):
+            raise BudgetError(
+                f"{used} of {self._limit} {self._system} requests are used this month; "
+                "the rest is kept for calls and payments"
+            )
+        self._usage.add(self._system, now)
+
+
+class _Bearer(httpx.Auth):
+    def __init__(self, token: str) -> None:
+        self._token = token
+
+    def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response]:
+        request.headers["Authorization"] = f"Bearer {self._token}"
+        yield request
+
+
+class Office:
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        company: Company | None = None,
+        now: Callable[[], datetime] = utc_now,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.settings = settings
+        self.company = company or load_company(settings.company_dir)
+        self.store = Store(Database(settings.data_dir / "office.db"))
+        self.spool = Spool(settings.pbx_spool_dir)
+        self.now = now
+        self._sleep = sleep
+        self._apis: list[Api] = []
+
+    def close(self) -> None:
+        for api in self._apis:
+            api.close()
+        self.store.db.close()
+
+    @property
+    def zone(self) -> ZoneInfo:
+        return ZoneInfo(self.company.telephony.time_zone)
+
+    @property
+    def today(self) -> date:
+        return self.now().astimezone(self.zone).date()
+
+    @cached_property
+    def nethunt(self) -> NetHunt:
+        settings = self.settings
+        if not settings.nethunt_email:
+            raise ConfigError("OFFICEIT_NETHUNT_EMAIL is not set")
+        meter = MonthlyMeter(self.store.usage, "NetHunt", settings.nethunt_monthly_calls, self.now)
+        key = settings.secret("nethunt_api_key")
+        api = self._keep(nethunt_api(settings.nethunt_email, key, settings.nethunt_url, meter))
+        return NetHunt(api, self.company.crm.time_zone)
+
+    @cached_property
+    def finmap(self) -> Finmap:
+        key = self.settings.secret("finmap_api_key")
+        return Finmap(self._keep(finmap_api(key, self.settings.finmap_url)), self.zone)
+
+    @cached_property
+    def directory(self) -> Directory:
+        settings = self.settings
+        auth: httpx.Auth
+        if settings.google_key_file is not None:
+            if not settings.google_admin:
+                raise ConfigError("OFFICEIT_GOOGLE_ADMIN is not set")
+            auth = ServiceAccount(settings.google_key_file, settings.google_admin)
+        elif settings.google_token.get_secret_value():
+            auth = _Bearer(settings.google_token.get_secret_value())
+        else:
+            raise ConfigError("OFFICEIT_GOOGLE_KEY_FILE is not set")
+        api = self._keep(google_api(auth, settings.google_url))
+        return Directory(api, self.company.access.domain)
+
+    @cached_property
+    def pbx(self) -> Pbx:
+        settings = self.settings
+        options = PbxOptions(
+            trunk=Trunk(
+                settings.trunk_host,
+                settings.trunk_port,
+                settings.trunk_username,
+                settings.trunk_password.get_secret_value(),
+            ),
+            route_url=settings.pbx_route_url,
+            route_token=settings.secret("hook_token"),
+        )
+        api = self._keep(asterisk_api(settings.pbx_url, settings.secret("pbx_password")))
+        return Pbx(api, settings.pbx_office_dir, settings.data_dir / "phones.json", options)
+
+    @cached_property
+    def notifier(self) -> Notifier:
+        settings = self.settings
+        if not settings.telegram_chat_id:
+            return LogNotifier()
+        token = settings.secret("telegram_bot_token")
+        api = self._keep(telegram_api(token, settings.telegram_url))
+        return Telegram(api, settings.telegram_chat_id)
+
+    @cached_property
+    def crm(self) -> CrmService:
+        return CrmService(self.company, self.store, self.nethunt)
+
+    @cached_property
+    def people(self) -> PeopleService:
+        return PeopleService(
+            self.company,
+            self.store,
+            self.directory,
+            self.pbx,
+            self.crm,
+            now=self.now,
+            sleep=self._sleep,
+        )
+
+    @cached_property
+    def calls(self) -> CallService:
+        return CallService(
+            self.company,
+            self.store,
+            self.nethunt,
+            self.crm,
+            self.notifier,
+            public_url=self.settings.public_url,
+            link_secret=self.settings.secret("hook_token"),
+        )
+
+    @cached_property
+    def money(self) -> MoneyService:
+        return MoneyService(
+            self.company,
+            self.store,
+            self.nethunt,
+            self.finmap,
+            self.crm,
+            self.notifier,
+            now=self.now,
+        )
+
+    @cached_property
+    def worker(self) -> Worker:
+        handlers = {
+            calls.JOB: self.calls.log_in_crm,
+            "contact": self._contact_changed,
+            money.DEAL_JOB: self._deal_changed,
+            money.PAYMENT_JOB: self._payment_changed,
+        }
+        daily = [
+            DailyTask("копія NetHunt", self.crm.refresh),
+            DailyTask("звірка з Finmap", lambda: self.money.reconcile(self.today)),
+            DailyTask("резервна копія", self.back_up),
+            DailyTask("старі записи розмов", self._purge_recordings),
+        ]
+        return Worker(self.store, handlers, daily, self.notifier, now=self.now, zone=self.zone)
+
+    def work_once(self) -> None:
+        """One round of background work: new calls, queued jobs, alerts, the daily round."""
+        self.calls.collect(self.spool, self.now())
+        self.worker.run_due()
+        self.calls.alert_overdue(self.now())
+        self.worker.run_daily()
+
+    def _contact_changed(self, job: Job) -> None:
+        self.crm.refresh_record("contacts", job.key)
+
+    def _deal_changed(self, job: Job) -> None:
+        self.money.deal_changed(job.key)
+
+    def _payment_changed(self, job: Job) -> None:
+        self.money.payment_changed(job.key)
+
+    def status(self) -> Status:
+        limit = self.settings.nethunt_monthly_calls
+        overdue = self.money.overdue(self.today)
+        return read_status(self.store, overdue, limit, self.now(), self.zone)
+
+    def back_up(self) -> str:
+        """Save the database and a readable copy of the CRM, by date."""
+        folder = self.settings.data_dir / "backups"
+        crm = self.crm.backup(folder, self.now())
+        self.store.db.backup(folder / f"office-{self.now():%Y-%m-%d}.db")
+        return str(crm.parent)
+
+    def _purge_recordings(self) -> int:
+        return self.calls.purge_recordings(self.settings.pbx_recordings_dir, self.now())
+
+    def _keep(self, api: Api) -> Api:
+        self._apis.append(api)
+        return api
