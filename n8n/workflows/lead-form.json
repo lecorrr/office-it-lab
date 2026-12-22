@@ -1,0 +1,378 @@
+{
+  "id": "LeadFormToCrm001",
+  "name": "Заявка з сайту в NetHunt",
+  "nodes": [
+    {
+      "id": "website-form",
+      "name": "Website form",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "lead-form",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "LeadFormToken001",
+          "name": "Токен форми на сайті"
+        }
+      }
+    },
+    {
+      "id": "check-the-lead",
+      "name": "Check the lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const body = $json.body ?? {};\nconst errors = [];\nconst name = String(body.name ?? '').trim().slice(0, 200);\nif (!name) errors.push(\"Вкажіть ім'я\");\n\nlet phone = String(body.phone ?? '').replace(/[\\s().-]/g, '');\nif (/^380\\d{9}$/.test(phone)) phone = `+${phone}`;\nif (/^0\\d{9}$/.test(phone)) phone = `+38${phone}`;\nif (!/^\\+[1-9]\\d{7,14}$/.test(phone)) {\n  errors.push('Вкажіть телефон повністю, наприклад 067 123 45 67');\n}\n\nconst message = String(body.message ?? '').trim().slice(0, 2000);\nreturn { json: { valid: errors.length === 0, errors, name, phone, message } };"
+      }
+    },
+    {
+      "id": "is-it-complete",
+      "name": "Is it complete",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "is-true",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "find-the-contact",
+      "name": "Find the contact",
+      "type": "n8n-nodes-nethunt.netHunt",
+      "typeVersion": 1,
+      "position": [
+        660,
+        -120
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "folderId": "aa5af4084f3746bb29a29fd6",
+        "query": "=Телефон:{{ $json.phone }}",
+        "limit": 1
+      },
+      "credentials": {
+        "netHuntApi": {
+          "id": "NetHuntCredent01",
+          "name": "NetHunt"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "is-it-known",
+      "name": "Is it known",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "is-true",
+              "leftValue": "={{ Boolean($json.recordId) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "note-the-request",
+      "name": "Note the request",
+      "type": "n8n-nodes-nethunt.netHunt",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        -240
+      ],
+      "parameters": {
+        "resource": "comment",
+        "operation": "create",
+        "recordId": "={{ $json.recordId }}",
+        "text": "={{ 'Заявка з сайту: ' + ($('Check the lead').item.json.message || 'без повідомлення') }}"
+      },
+      "credentials": {
+        "netHuntApi": {
+          "id": "NetHuntCredent01",
+          "name": "NetHunt"
+        }
+      }
+    },
+    {
+      "id": "known-client",
+      "name": "Known client",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1320,
+        -240
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"status\": \"known\"}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "create-the-contact",
+      "name": "Create the contact",
+      "type": "n8n-nodes-nethunt.netHunt",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "folderId": "aa5af4084f3746bb29a29fd6",
+        "timeZone": "Europe/Kyiv",
+        "fields": {
+          "field": [
+            {
+              "name": "Name",
+              "value": "={{ $('Check the lead').item.json.name }}"
+            },
+            {
+              "name": "Телефон",
+              "value": "={{ $('Check the lead').item.json.phone }}"
+            },
+            {
+              "name": "Менеджер",
+              "value": "olena.kovalchuk@autolan.example"
+            },
+            {
+              "name": "Джерело",
+              "value": "Сайт"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "netHuntApi": {
+          "id": "NetHuntCredent01",
+          "name": "NetHunt"
+        }
+      }
+    },
+    {
+      "id": "note-the-first-request",
+      "name": "Note the first request",
+      "type": "n8n-nodes-nethunt.netHunt",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "resource": "comment",
+        "operation": "create",
+        "recordId": "={{ $json.recordId }}",
+        "text": "={{ 'Заявка з сайту: ' + ($('Check the lead').item.json.message || 'без повідомлення') }}"
+      },
+      "credentials": {
+        "netHuntApi": {
+          "id": "NetHuntCredent01",
+          "name": "NetHunt"
+        }
+      }
+    },
+    {
+      "id": "new-client",
+      "name": "New client",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"status\": \"created\"}",
+        "options": {
+          "responseCode": 201
+        }
+      }
+    },
+    {
+      "id": "ask-to-correct",
+      "name": "Ask to correct",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        660,
+        140
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ errors: $json.errors }) }}",
+        "options": {
+          "responseCode": 422
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Website form": {
+      "main": [
+        [
+          {
+            "node": "Check the lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check the lead": {
+      "main": [
+        [
+          {
+            "node": "Is it complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is it complete": {
+      "main": [
+        [
+          {
+            "node": "Find the contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask to correct",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find the contact": {
+      "main": [
+        [
+          {
+            "node": "Is it known",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is it known": {
+      "main": [
+        [
+          {
+            "node": "Note the request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create the contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Note the request": {
+      "main": [
+        [
+          {
+            "node": "Known client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create the contact": {
+      "main": [
+        [
+          {
+            "node": "Note the first request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Note the first request": {
+      "main": [
+        [
+          {
+            "node": "New client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Kyiv",
+    "saveDataSuccessExecution": "none"
+  }
+}

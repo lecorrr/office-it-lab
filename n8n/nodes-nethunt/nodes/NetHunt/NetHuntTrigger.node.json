@@ -1,0 +1,14 @@
+{
+	"node": "n8n-nodes-nethunt.netHuntTrigger",
+	"nodeVersion": "1.0",
+	"codexVersion": "1.0",
+	"categories": ["Sales"],
+	"resources": {
+		"credentialDocumentation": [
+			{ "url": "https://github.com/lecorrr/office-it-lab/tree/main/n8n/nodes-nethunt#credentials" }
+		],
+		"primaryDocumentation": [
+			{ "url": "https://github.com/lecorrr/office-it-lab/tree/main/n8n/nodes-nethunt" }
+		]
+	}
+}

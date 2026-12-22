@@ -1,6 +1,7 @@
 """NetHunt's integration API, as documented at https://nethunt.com/integration-api"""
 
 import base64
+import hashlib
 import hmac
 import secrets
 from collections.abc import Callable, Iterator
@@ -56,7 +57,7 @@ class FakeNetHunt:
         for key, folder in crm.folders.items():
             names = [item.name for item in folder.fields.values()]
             fires = frozenset(folder.fields[name].name for name in watched.get(key, ()))
-            self.folders.append(_Folder(secrets.token_hex(12), folder.name, names, fires, key))
+            self.folders.append(_Folder(folder_id(key), folder.name, names, fires, key))
 
     def add(self, folder: str, fields: Fields) -> str:
         """A person creates a record in the CRM's own window."""
@@ -323,6 +324,11 @@ class FakeNetHunt:
             "updatedAt": _stamp(record.updated),
             "fields": record.fields,
         }
+
+
+def folder_id(key: str) -> str:
+    """The same id on every start, so the n8n workflows in the repository work as they are."""
+    return hashlib.sha256(key.encode()).hexdigest()[:24]
 
 
 def _as_list(value: Any) -> list[Any]:

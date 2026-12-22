@@ -1,0 +1,54 @@
+{
+	"name": "n8n-nodes-nethunt",
+	"version": "0.1.0",
+	"description": "n8n node for NetHunt CRM: records, comments, call logs and a polling trigger",
+	"license": "MIT",
+	"homepage": "https://github.com/lecorrr/office-it-lab/tree/main/n8n/nodes-nethunt",
+	"keywords": [
+		"n8n-community-node-package",
+		"nethunt",
+		"crm"
+	],
+	"author": {
+		"name": "lecor",
+		"email": "88902282+lecorrr@users.noreply.github.com"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/lecorrr/office-it-lab.git",
+		"directory": "n8n/nodes-nethunt"
+	},
+	"engines": {
+		"node": ">=22.18"
+	},
+	"scripts": {
+		"build": "n8n-node build",
+		"lint": "n8n-node lint",
+		"test": "npm run build && node --test \"test/*.test.mjs\"",
+		"check": "npm run lint && npm test"
+	},
+	"files": [
+		"dist"
+	],
+	"n8n": {
+		"n8nNodesApiVersion": 1,
+		"strict": true,
+		"credentials": [
+			"dist/credentials/NetHuntApi.credentials.js"
+		],
+		"nodes": [
+			"dist/nodes/NetHunt/NetHunt.node.js",
+			"dist/nodes/NetHunt/NetHuntTrigger.node.js"
+		]
+	},
+	"devDependencies": {
+		"@n8n/node-cli": "1.7.3",
+		"eslint": "9.32.0",
+		"n8n-workflow": "2.50.14",
+		"prettier": "3.6.2",
+		"typescript": "5.9.2"
+	},
+	"peerDependencies": {
+		"n8n-workflow": "*"
+	}
+}

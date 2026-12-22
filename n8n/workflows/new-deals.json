@@ -1,0 +1,73 @@
+{
+  "id": "NewDealsNotice01",
+  "name": "Нові угоди в чат продажів",
+  "nodes": [
+    {
+      "id": "new-deal",
+      "name": "New deal",
+      "type": "n8n-nodes-nethunt.netHuntTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "event": "recordCreated",
+        "folderId": "146879387a6ce4bf9f380801",
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "custom",
+              "cronExpression": "0 9-18 * * 1-5"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "netHuntApi": {
+          "id": "NetHuntCredent01",
+          "name": "NetHunt"
+        }
+      }
+    },
+    {
+      "id": "tell-the-sales-chat",
+      "name": "Tell the sales chat",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.OFFICEIT_TELEGRAM_URL }}/bot{{ $env.OFFICEIT_TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $env.OFFICEIT_TELEGRAM_CHAT_ID, text: 'Нова угода: ' + $json.fields['Name'] + ' (' + $json.fields['Компанія'] + ')' }) }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "New deal": {
+      "main": [
+        [
+          {
+            "node": "Tell the sales chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Kyiv",
+    "saveDataSuccessExecution": "none"
+  }
+}
