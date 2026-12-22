@@ -13,6 +13,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    field_validator,
     model_validator,
 )
 
@@ -138,6 +139,13 @@ class Telephony(Model):
     manager_ring_s: int = Field(ge=5, le=60)
     callback_within_min: int = Field(ge=1)
     recordings_keep_days: int = Field(ge=1)
+
+    @field_validator("allowed_prefixes")
+    @classmethod
+    def _no_open_door_to_the_caribbean(cls, prefixes: tuple[str, ...]) -> tuple[str, ...]:
+        if "+1" in prefixes:
+            raise ValueError("+1 also covers expensive islands; list area codes, such as +1212")
+        return prefixes
 
     @property
     def schedule(self) -> Schedule:

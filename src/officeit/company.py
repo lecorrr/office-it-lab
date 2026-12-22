@@ -26,6 +26,12 @@ def load_company(folder: Path) -> Company:
         raise ConfigError(f"{folder}: {_explain(error)}") from error
 
 
+def fingerprint(folder: Path) -> tuple[tuple[int, int], ...]:
+    """Changes when any of the company's files does."""
+    found = ((folder / name).stat() for name in _FILES.values() if (folder / name).exists())
+    return tuple((stat.st_mtime_ns, stat.st_size) for stat in found)
+
+
 def _read(path: Path) -> Any:
     try:
         return yaml.safe_load(path.read_text(encoding="utf-8"))

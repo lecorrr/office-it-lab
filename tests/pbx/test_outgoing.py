@@ -5,9 +5,9 @@ import pytest
 
 from officeit.core.calls import Direction, Outcome
 from officeit.core.company import Company
+from officeit.fakes.sip import Phone
 from tests.conftest import TODAY
 from tests.pbx.office import Office
-from tests.pbx.sip import Phone
 
 pytestmark = pytest.mark.pbx
 
@@ -44,7 +44,9 @@ def test_a_client_who_does_not_pick_up(office: Office) -> None:
     assert office.next_call().outcome is Outcome.NO_ANSWER
 
 
-@pytest.mark.parametrize("number", ["+79161234567", "+882161234567", "0900123456", "+380900123456"])
+@pytest.mark.parametrize(
+    "number", ["+79161234567", "+882161234567", "+18765551234", "0900123456", "+380900123456"]
+)
 def test_foreign_and_premium_numbers_are_refused(office: Office, number: str) -> None:
     dialog = office.phone("202").call(number)
     assert dialog.ended.wait(5)
@@ -87,3 +89,19 @@ def test_a_leaver_loses_the_phone_and_the_next_holder_gets_a_new_password(
     finally:
         leaver.close()
     office.phone("205")
+
+
+def test_a_number_handed_straight_to_a_colleague_gets_a_new_password(
+    office: Office, company: Company
+) -> None:
+    old_password = office.pbx.password("205")
+    everyone = company.staff_on(TODAY)
+    handed_over = [
+        person.model_copy(update={"login": "newcomer"}) if person.extension == "205" else person
+        for person in everyone
+    ]
+    office.pbx.deploy(office.company, handed_over)
+    try:
+        assert office.pbx.password("205") != old_password
+    finally:
+        office.pbx.deploy(office.company, everyone)

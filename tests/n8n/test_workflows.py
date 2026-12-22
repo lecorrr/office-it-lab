@@ -17,7 +17,9 @@ from pathlib import Path
 import httpx
 import pytest
 from pydantic import SecretStr
+from typer.testing import CliRunner
 
+from officeit import cli
 from officeit.core.company import Company
 from officeit.fakes.world import (
     EMAIL,
@@ -106,7 +108,7 @@ def n8n(company: Company, tmp_path_factory: pytest.TempPathFactory) -> Iterator[
             return done.stdout
 
         credentials = folder / "credentials.json"
-        credentials.write_text(json.dumps(_credentials(f"{fakes_url}/nethunt")))
+        credentials.write_text(_credentials(f"{fakes_url}/nethunt"))
         command("import:credentials", f"--input={credentials}")
         command("import:workflow", "--separate", f"--input={_workflows(folder)}")
         for key in ("LeadFormToCrm001", "NewDealsNotice01"):
@@ -158,27 +160,23 @@ def _workflows(folder: Path) -> Path:
 
 
 def _install_node(folder: Path) -> None:
-    """Where n8n keeps community packages, laid out as npm would."""
+    """Copies the node to where n8n keeps community packages, as `make n8n` does."""
     assert (NODE / "dist").exists(), "build the node first: npm run build"
     target = folder / ".n8n" / "nodes" / "node_modules" / "n8n-nodes-nethunt"
     target.mkdir(parents=True)
     shutil.copytree(NODE / "dist", target / "dist")
     shutil.copy(NODE / "package.json", target)
-    listed = {
-        "name": "installed-nodes",
-        "private": True,
-        "dependencies": {"n8n-nodes-nethunt": "*"},
+
+
+def _credentials(nethunt_url: str) -> str:
+    """What `officeit n8n-credentials` prints, as `make n8n` imports it."""
+    environment = {
+        "OFFICEIT_NETHUNT_EMAIL": EMAIL,
+        "OFFICEIT_NETHUNT_API_KEY": NETHUNT_KEY,
+        "OFFICEIT_NETHUNT_URL": nethunt_url,
+        "OFFICEIT_LEAD_TOKEN": LEAD_TOKEN,
     }
-    (folder / ".n8n" / "nodes" / "package.json").write_text(json.dumps(listed))
-
-
-def _credentials(nethunt_url: str) -> list[dict[str, object]]:
-    nethunt = {"email": EMAIL, "apiKey": NETHUNT_KEY, "baseUrl": nethunt_url}
-    header = {"name": "X-Lead-Token", "value": LEAD_TOKEN}
-    return [
-        {"id": "NetHuntCredent01", "name": "NetHunt", "type": "netHuntApi", "data": nethunt},
-        {"id": "LeadFormToken001", "name": "Lead", "type": "httpHeaderAuth", "data": header},
-    ]
+    return CliRunner(env=environment).invoke(cli.app, ["n8n-credentials"]).output
 
 
 def _until_ready(url: str, process: "subprocess.Popen[bytes]") -> None:

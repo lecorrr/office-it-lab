@@ -45,8 +45,12 @@ class MoneyStore:
             due_on=income.on.isoformat(),
         )
 
-    def drop_plan(self, deal_id: str) -> None:
-        self._db.run("DELETE FROM plans WHERE deal_id = :deal_id", deal_id=deal_id)
+    def drop_plan(self, external_id: str) -> None:
+        self._db.run("DELETE FROM plans WHERE external_id = :external_id", external_id=external_id)
+
+    def external_ids(self) -> list[str]:
+        """Of every payment, whichever deal it went to."""
+        return [row["external_id"] for row in self._db.rows("SELECT external_id FROM payments")]
 
     def save_payment(self, payment: Payment, deal_id: str | None, reason: str) -> None:
         self._db.run(

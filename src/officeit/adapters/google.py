@@ -6,12 +6,13 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from google.auth.exceptions import GoogleAuthError, TransportError
 from google.auth.transport.requests import Request
 from google.oauth2.service_account import Credentials
 
 from officeit.adapters.http import TIMEOUT, Api
 from officeit.core.access import Account
-from officeit.errors import ConflictError, NotFoundError
+from officeit.errors import AuthError, ConfigError, ConflictError, NotFoundError, UnavailableError
 
 BASE_URL = "https://admin.googleapis.com/admin/directory/v1"
 SCOPES = (
@@ -27,20 +28,32 @@ class ServiceAccount(httpx.Auth):
     """Signs requests as a service account acting for an administrator."""
 
     def __init__(self, key_file: Path, admin_email: str) -> None:
-        self._credentials = Credentials.from_service_account_file(  # type: ignore[no-untyped-call]
-            str(key_file), scopes=SCOPES, subject=admin_email
-        )
+        self._admin = admin_email
+        try:
+            self._credentials = Credentials.from_service_account_file(  # type: ignore[no-untyped-call]
+                str(key_file), scopes=SCOPES, subject=admin_email
+            )
+        except (OSError, ValueError) as error:
+            raise ConfigError(f"cannot use the Google key file {key_file}: {error}") from error
 
     def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response]:
         if not self._credentials.valid:
-            self._credentials.refresh(Request())
+            self._sign_in()
         request.headers["Authorization"] = f"Bearer {self._credentials.token}"
         yield request
+
+    def _sign_in(self) -> None:
+        try:
+            self._credentials.refresh(Request())
+        except TransportError as error:
+            raise UnavailableError(f"Google: cannot reach the sign-in service: {error}") from error
+        except GoogleAuthError as error:
+            raise AuthError(f"Google: cannot sign in as {self._admin}: {error}") from error
 
 
 def google_api(auth: httpx.Auth, base_url: str) -> Api:
     client = httpx.Client(base_url=base_url, auth=auth, timeout=TIMEOUT)
-    return Api("Google", client, throttled=_throttled)
+    return Api("Google", client, throttled=throttled)
 
 
 class Directory:
@@ -123,7 +136,7 @@ class Directory:
                 return
 
 
-def _throttled(response: httpx.Response) -> bool:
+def throttled(response: httpx.Response) -> bool:
     """Google also answers 403 for going too fast, with the reason in the body."""
     if response.status_code == 429:
         return True

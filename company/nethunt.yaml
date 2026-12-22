@@ -44,9 +44,15 @@ roles:
 automations:
   - name: Угода змінила стадію
     folder: deals
-    when: Змінено поле «Стадія», «Сума» або «Оплатити до»
-    then: [Make an API call на адресу інтеграції з ідентифікатором запису]
+    when: Змінено поле «Стадія», «Сума», «Номер рахунку» або «Оплатити до»
+    then:
+      - Make an API call, POST на `https://АДРЕСА_ІНТЕГРАЦІЇ/hooks/nethunt/ТОКЕН`
+      - 'Тіло запиту: `{"folder": "deals", "recordId": "ІДЕНТИФІКАТОР ЗАПИСУ"}`'
+      - Позначити «Continue in case of failed API call»
   - name: Змінено контакт
     folder: contacts
     when: Запис створено або змінено поле «Телефон» чи «Менеджер»
-    then: [Make an API call на адресу інтеграції з ідентифікатором запису]
+    then:
+      - Make an API call, POST на `https://АДРЕСА_ІНТЕГРАЦІЇ/hooks/nethunt/ТОКЕН`
+      - 'Тіло запиту: `{"folder": "contacts", "recordId": "ІДЕНТИФІКАТОР ЗАПИСУ"}`'
+      - Позначити «Continue in case of failed API call»

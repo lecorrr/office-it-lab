@@ -4,6 +4,9 @@ Its limit is 10 requests in 5 seconds and 120 a minute for the whole company, an
 over it is refused with 429 and Retry-After.
 """
 
+import itertools
+from collections.abc import Iterator
+from contextlib import suppress
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from typing import Any
@@ -18,6 +21,7 @@ from officeit.errors import ConfigError, ConflictError, NotFoundError
 
 BASE_URL = "https://api.finmap.online"
 _PAGE = 100
+_INCOME = "/v2.2/operations/income"
 
 
 def finmap_api(api_key: str, base_url: str) -> Api:
@@ -31,7 +35,11 @@ class Finmap:
         self._zone = zone
         self._ids: dict[tuple[str, str], str] = {}
 
-    def plan_income(self, income: PlannedIncome, account: str) -> None:
+    # Money that was received is never changed or deleted here. The accountant may have confirmed
+    # a plan a minute ago, with the webhook still on its way, so both methods look first and
+    # return False when the income is no longer a plan.
+
+    def plan_income(self, income: PlannedIncome, account: str) -> bool:
         """Create the planned income, or bring the existing one up to date."""
         body = {
             "date": self._noon_ms(income.on),
@@ -43,44 +51,44 @@ class Finmap:
         }
         try:
             # The external id is unique, so a repeated create ends in 409 and not in a double.
-            self._api.write("POST", "/v2.2/operations/income", body, repeatable=True)
+            self._api.write("POST", _INCOME, body, repeatable=True)
         except ConflictError:
-            path = f"/v2.2/operations/income/byExternalId/{income.external_id}"
+            if not self._is_planned(income.external_id):
+                return False
+            path = f"{_INCOME}/byExternalId/{income.external_id}"
             self._api.write("PATCH", path, body, repeatable=True)
+        return True
 
-    def drop_income(self, external_id: str) -> None:
-        """Delete a planned income. One that is already gone is fine."""
-        path = f"/v2.2/operations/income/byExternalId/{external_id}"
-        try:
-            self._api.write("DELETE", path, repeatable=True)
-        except NotFoundError:
-            return
+    def drop_income(self, external_id: str) -> bool:
+        """Delete a planned income."""
+        if not self._is_planned(external_id):
+            return False
+        with suppress(NotFoundError):  # deleted by somebody else in the meantime
+            self._api.write("DELETE", f"{_INCOME}/byExternalId/{external_id}", repeatable=True)
+        return True
 
     def received(self, operation_id: str) -> Payment | None:
         """The operation, if it is income that Finmap counts as received."""
-        found = self._received({"operationIds": [operation_id], "limit": 1})
-        return found[0] if found else None
+        found = self._incomes({"approved": True, "operationIds": [operation_id]})
+        return next((self._payment(item) for item in found), None)
 
     def received_since(self, first_day: date) -> list[Payment]:
-        payments: list[Payment] = []
-        while True:
-            page = self._received(
-                {
-                    "startDate": self._midnight_ms(first_day),
-                    "limit": _PAGE,
-                    "offset": len(payments),
-                    "field": "date",
-                }
-            )
-            payments.extend(page)
-            if len(page) < _PAGE:
-                return payments
+        since = {"startDate": self._midnight_ms(first_day), "field": "date"}
+        return [self._payment(item) for item in self._incomes({"approved": True, **since})]
 
-    def _received(self, filters: dict[str, Any]) -> list[Payment]:
-        body = {"types": ["income"], "approved": True, **filters}
-        # The list is read with POST, and reading it again changes nothing.
-        answer = self._api.write("POST", "/v2.2/operations/list", body, repeatable=True)
-        return [self._payment(item) for item in answer["list"]]
+    def _is_planned(self, external_id: str) -> bool:
+        planned = self._incomes({"approved": False})
+        return any(item.get("externalId") == external_id for item in planned)
+
+    def _incomes(self, filters: dict[str, Any]) -> Iterator[dict[str, Any]]:
+        """Income operations, page after page."""
+        for offset in itertools.count(step=_PAGE):
+            body = {"types": ["income"], "limit": _PAGE, "offset": offset, **filters}
+            # The list is read with POST, and reading it again changes nothing.
+            page = self._api.write("POST", "/v2.2/operations/list", body, repeatable=True)["list"]
+            yield from page
+            if len(page) < _PAGE:
+                return
 
     def _payment(self, item: dict[str, Any]) -> Payment:
         on = datetime.fromtimestamp(item["date"] / 1000, UTC).astimezone(self._zone).date()

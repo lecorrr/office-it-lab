@@ -1,10 +1,15 @@
+import json
 import re
 from pathlib import Path
 
+import httpx
 import pytest
+from fastapi import FastAPI
+from pydantic import SecretStr
 from typer.testing import CliRunner, Result
 
 from officeit import __version__, cli
+from officeit.fakes.world import serving
 from officeit.wiring import Office
 from tests.conftest import ROOT
 from tests.integration.conftest import Lab
@@ -87,6 +92,34 @@ def test_the_status_names_what_needs_attention(run, lab: Lab) -> None:  # type: 
     assert "Автовоз на березень (Вектор Авто): 94500.00 грн, термін 15.12.2026" in text
     assert run("retry").output == "Повернуто в чергу: 0\n"
     assert run("version").output == f"{__version__}\n"
+
+
+def test_the_long_running_commands_start(run, lab: Lab, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
+    """`officeit serve` and `officeit fakes`, up to the web server and back down again."""
+    answers: list[object] = []
+
+    def start(app: FastAPI, **_options: object) -> None:
+        with serving(app) as url:
+            answers.append(httpx.get(f"{url}/health", timeout=5).json())
+
+    monkeypatch.setattr("uvicorn.run", start)
+    monkeypatch.setattr(lab.office.settings, "trunk_port", 0)
+    assert run("serve").exit_code == 0
+    assert run("fakes", "--hooks", "http://127.0.0.1:9").exit_code == 0
+    assert answers[1] == {"ok": True}
+    assert len(answers) == 2
+
+
+def test_the_credentials_for_n8n(run, lab: Lab) -> None:  # type: ignore[no-untyped-def]
+    lab.office.settings.lead_token = SecretStr("lead")
+    nethunt, lead = json.loads(run("n8n-credentials").output)
+    assert nethunt["data"]["baseUrl"] == lab.office.settings.nethunt_url
+    assert lead["data"] == {"name": "X-Lead-Token", "value": "lead"}
+
+
+def test_a_real_provider_is_not_impersonated(run, lab: Lab) -> None:  # type: ignore[no-untyped-def]
+    lab.office.settings.trunk_host = "203.0.113.7"
+    assert "is a real provider" in str(run("phones", "ring", "+380670001101").exception)
 
 
 def test_the_demo_plays_to_the_end(run) -> None:  # type: ignore[no-untyped-def]

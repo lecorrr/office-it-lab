@@ -70,8 +70,8 @@ class PlannedIncome:
 def plan_id(deal_id: str, part: int) -> str:
     """Finmap's external id for a deal's planned income.
 
-    `part` grows by one each time a plan is confirmed as a payment, so what is still owed
-    gets a plan of its own.
+    Each plan that becomes a payment uses up its `part`, so what is still owed gets a plan of
+    its own.
     """
     return f"nethunt-{deal_id}-{part}"
 
@@ -79,6 +79,11 @@ def plan_id(deal_id: str, part: int) -> str:
 def deal_of_plan(external_id: str) -> str | None:
     found = _PLAN_ID.fullmatch(external_id)
     return found["deal"] if found else None
+
+
+def part_of_plan(external_id: str) -> int:
+    found = _PLAN_ID.fullmatch(external_id)
+    return int(found["part"]) if found else 0
 
 
 def missing_for_invoice(company: Company, deal: Deal) -> tuple[str, ...]:

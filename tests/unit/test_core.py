@@ -93,6 +93,21 @@ def test_a_deadline_is_always_in_office_time(moment: datetime, minutes: int) -> 
     assert SCHEDULE.is_open(due) or due.astimezone(KYIV).time() == time(18)
 
 
+@pytest.mark.parametrize(
+    ("moment", "is_open"),
+    [
+        ("2026-12-21 08:59", False),
+        ("2026-12-21 09:00", True),
+        ("2026-12-21 17:59", True),
+        ("2026-12-21 18:00", False),
+        ("2026-12-25 12:00", False),  # a holiday
+        ("2026-12-26 12:00", False),  # a Saturday
+    ],
+)
+def test_opening_hours(moment: str, is_open: bool) -> None:
+    assert SCHEDULE.is_open(datetime.fromisoformat(moment).replace(tzinfo=KYIV)) is is_open
+
+
 def test_an_office_that_never_opens_is_an_error() -> None:
     with pytest.raises(ValueError, match="closed for 60 days"):
         replace(SCHEDULE, days=()).add_working_minutes(datetime.now(UTC), 1)

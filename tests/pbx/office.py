@@ -17,8 +17,8 @@ import httpx
 from officeit.adapters.asterisk import Pbx, Spool, asterisk_api
 from officeit.core.calls import Call
 from officeit.core.company import Company, Person
+from officeit.fakes.sip import HOST, Phone, tone
 from officeit.pbx import PbxOptions, Trunk
-from tests.pbx.sip import HOST, Phone, tone
 
 ROOT = Path(__file__).parents[2]
 TONES = {"greeting": 400, "menu": 600, "busy": 800, "closed": 1000}
@@ -123,12 +123,13 @@ def _localise(etc: Path, folder: Path, sip_port: int, http_port: int) -> None:
     lines = "\n".join(f"{name} => {path}" for name, path in directories.items())
     main = etc / "asterisk.conf"
     main.write_text(f"[directories]\n{lines}\n\n{main.read_text()}")
-    _replace(etc / "pjsip.conf", "0.0.0.0:5060", f"{HOST}:{sip_port}")
-    _replace(etc / "http.conf", "bindport = 8088", f"bindport = {http_port}")
-    _replace(etc / "http.conf", "0.0.0.0", HOST)
-    (etc / "ari.secret.conf").write_text(f"[officeit]\ntype = user\npassword = {ARI_PASSWORD}\n")
-    for name in ("pjsip.conf", "queues.conf", "extensions.conf"):
-        (etc / "office" / name).touch()
+    _replace(etc / "http.conf", "bindport = 8832", f"bindport = {http_port}")
+    # What the image's entrypoint writes when the container starts.
+    for name in ("pjsip.conf", "ari.conf"):
+        _replace(etc / name, "/run/officeit/", f"{state}/")
+    bind = f"[transport]\ntype = transport\nprotocol = udp\nbind = {HOST}:{sip_port}\n"
+    (state / "transport.conf").write_text(bind)
+    (state / "ari.conf").write_text(f"[officeit]\ntype = user\npassword = {ARI_PASSWORD}\n")
 
 
 def _replace(path: Path, old: str, new: str) -> None:

@@ -25,7 +25,7 @@ class Background:
         self._office = office
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, name="worker")
-        self._beat = time.monotonic()
+        self._last_success: float | None = None
 
     def start(self) -> None:
         self._thread.start()
@@ -35,8 +35,10 @@ class Background:
         self._thread.join()
 
     @property
-    def alive(self) -> bool:
-        return self._thread.is_alive() and time.monotonic() - self._beat < _STALLED_AFTER_S
+    def working(self) -> bool:
+        """Whether a round has succeeded lately. A new version that cannot do one is not healthy."""
+        last = self._last_success
+        return last is not None and time.monotonic() - last < _STALLED_AFTER_S
 
     def _loop(self) -> None:
         while not self._stop.wait(_PAUSE_S):
@@ -45,7 +47,7 @@ class Background:
             except Exception:  # a failed round is logged, and the next one tries again
                 log.exception("worker round failed")
             else:
-                self._beat = time.monotonic()
+                self._last_success = time.monotonic()
 
 
 def create_app(office: Office, *, background: bool = True) -> FastAPI:
@@ -68,8 +70,8 @@ def create_app(office: Office, *, background: bool = True) -> FastAPI:
 
     @app.get("/health")
     def health() -> dict[str, object]:
-        if background and not worker.alive:
-            raise HTTPException(503, "the worker has stopped")
+        if background and not worker.working:
+            raise HTTPException(503, "the background work is not getting done; see the log")
         return {"version": __version__, "waiting": office.store.jobs.waiting()}
 
     return app

@@ -33,6 +33,7 @@ def files(tmp_path: Path) -> Path:
         ("telephony.yaml", '"3": accounting', '"3": finance', "leads to 'finance'"),
         ("telephony.yaml", 'open: "09:00"', 'open: "19:00"', "not before 18:00:00"),
         ("telephony.yaml", "lead: larysa.shevchuk", "lead: nobody", "led by nobody"),
+        ("telephony.yaml", '"+370"', '"+370", "+1"', "list area codes, such as \\+1212"),
         ("finance.yaml", "paid: Оплачено", "paid: Сплачено", "the CRM has no stage 'Сплачено'"),
         ("finance.yaml", "Підбір авто:", "Підбір:", "the CRM has no service 'Підбір'"),
         ("nethunt.yaml", "phone: {name: Телефон", "tel: {name: Телефон", "lacks phone"),

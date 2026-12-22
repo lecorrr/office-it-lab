@@ -3,7 +3,7 @@ from datetime import timedelta
 
 import pytest
 
-from officeit.core.access import Action, Severity, System, review
+from officeit.core.access import Action, Severity, Step, System, review
 from officeit.core.company import Company
 from officeit.errors import GuardError, OutcomeUnknownError
 from officeit.services.people import PeopleService
@@ -56,6 +56,20 @@ def test_manual_access_stays_in_the_plan_until_a_person_confirms_it(lab: Lab) ->
     assert lab.office.store.access.grants()[JOINER, System.NETHUNT] == "Менеджер"
 
 
+def test_a_leavers_manual_access_is_a_task_until_somebody_closes_it(lab: Lab) -> None:
+    access = lab.office.store.access
+    access.ask(Step(Action.GRANT, LEAVER, "Менеджер", System.NETHUNT), "earlier", lab.clock())
+    access.close_task(access.tasks()[0].id, "andrii.kravets", lab.clock())
+    _apply(lab)
+    (task,) = [task for task in access.tasks() if "Дмитро Лисенко" in task.title]
+    assert task.title == "Дмитро Лисенко: закрити доступ вручну (NetHunt: Менеджер)"
+    assert LEAVER in {item.login for item in lab.office.people.review(lab.office.today)}
+
+    access.close_task(task.id, "andrii.kravets", lab.clock())
+    assert _plan(lab, LEAVER) == []
+    assert LEAVER not in {item.login for item in lab.office.people.review(lab.office.today)}
+
+
 def test_applying_twice_does_not_repeat_tasks(lab: Lab) -> None:
     _apply(lab)
     before = lab.office.store.access.tasks()
@@ -75,6 +89,20 @@ def test_a_leaver_is_shut_out_and_their_clients_are_handed_over(lab: Lab) -> Non
     assert lab.deal("Підбір п'яти фургонів")["manager"] == "olena.kovalchuk@autolan.example"
     assert lab.world.nethunt.fields_of(contact)["Менеджер"] == "olena.kovalchuk@autolan.example"
     assert _plan(lab, LEAVER) == []
+
+
+def test_somebody_who_comes_back_gets_the_same_account(lab: Lab, company: Company) -> None:
+    _apply(lab)
+    returned = tuple(
+        person.model_copy(update={"end": None}) if person.login == LEAVER else person
+        for person in company.people
+    )
+    people = _with_people(lab, company.model_copy(update={"people": returned}))
+    applied = people.apply(lab.office.today, "andrii.kravets")
+    assert applied.passwords == {}, "the account is the old one, and so is its password"
+    assert lab.world.google.user(LEAVER)["suspended"] is False
+    assert lab.world.google.groups_of(LEAVER) == {"all", "sales"}
+    assert "204" in lab.pbx.extensions()
 
 
 def test_closed_deals_stay_with_whoever_closed_them(lab: Lab) -> None:

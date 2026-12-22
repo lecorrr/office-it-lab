@@ -10,16 +10,18 @@ from officeit.adapters.nethunt import NetHunt
 from officeit.adapters.telegram import Notifier
 from officeit.core.company import Company
 from officeit.core.deals import (
+    ZERO,
     Deal,
     Payment,
     deal_of_plan,
     match_payment,
     missing_for_invoice,
+    part_of_plan,
     planned_income,
     read_deal,
 )
 from officeit.core.records import FieldValue, text
-from officeit.errors import NotFoundError
+from officeit.errors import ConflictError, NotFoundError
 from officeit.services.crm import CrmService
 from officeit.store import AppliedPayment, Plan, Store
 
@@ -27,8 +29,10 @@ log = logging.getLogger(__name__)
 
 DEAL_JOB = "deal"
 PAYMENT_JOB = "payment"
-# How far back the nightly check looks for payments whose webhook never arrived.
+# How far back the daily check looks for payments whose webhook never arrived.
 _RECONCILE_DAYS = 45
+# How far back to look for a plan that is no longer planned.
+_SEARCH_DAYS = 365
 
 
 class MoneyService:
@@ -81,9 +85,9 @@ class MoneyService:
         self._store.access.record(
             actor, "призначено оплату", f"{payment_id} → {deal.title}", self._now()
         )
+        self._settle(deal_id)
         if previous and previous != deal_id:
             self._settle(previous)
-        self._settle(deal_id)
         return self._deal(deal_id)
 
     def reconcile(self, today: date) -> int:
@@ -116,6 +120,9 @@ class MoneyService:
         ]
         return sorted(late, key=lambda deal: (deal.due_on or today, deal.title))
 
+    def _today(self) -> date:
+        return self._now().astimezone(self._zone).date()
+
     def _deal(self, record_id: str) -> Deal:
         record = self._store.crm.get("deals", record_id)
         if record is None:
@@ -125,29 +132,40 @@ class MoneyService:
     def _plan(self, deal: Deal) -> None:
         if deal.stage == self._finance.stages.invoiced:
             self._ask_for_missing(deal, missing_for_invoice(self._company, deal))
-        today = self._now().astimezone(self._zone).date()
-        income = planned_income(self._finance, deal, self._next_part(deal.id), today)
+        income = planned_income(self._finance, deal, self._part(deal.id), self._today())
         if income is None:
             self._drop_plan(deal.id)
             return
-        wanted = Plan(income.external_id, income.amount, income.on)
-        if self._store.money.plan(deal.id) != wanted:
-            self._finmap.plan_income(income, self._finance.account)
+        if self._store.money.plan(deal.id) == Plan(income.external_id, income.amount, income.on):
+            return
+        if self._finmap.plan_income(income, self._finance.account):
             self._store.money.save_plan(deal.id, income)
+        elif not self._count_received(income.external_id):
+            raise ConflictError(f"Finmap has {income.external_id}, neither planned nor received")
 
-    def _next_part(self, deal_id: str) -> int:
-        confirmed = [
-            item
-            for item in self._store.money.payments_of(deal_id)
-            if deal_of_plan(item.payment.external_id) == deal_id
-        ]
-        return len(confirmed) + 1
+    def _part(self, deal_id: str) -> int:
+        """The plan the deal has in Finmap already, or the next one that was never used."""
+        plan = self._store.money.plan(deal_id)
+        if plan is not None:
+            return part_of_plan(plan.external_id)
+        used = [key for key in self._store.money.external_ids() if deal_of_plan(key) == deal_id]
+        return max(map(part_of_plan, used), default=0) + 1
 
     def _drop_plan(self, deal_id: str) -> None:
         plan = self._store.money.plan(deal_id)
         if plan is not None:
-            self._finmap.drop_income(plan.external_id)
-            self._store.money.drop_plan(deal_id)
+            if not self._finmap.drop_income(plan.external_id):
+                self._count_received(plan.external_id)
+            self._store.money.drop_plan(plan.external_id)
+
+    def _count_received(self, external_id: str) -> bool:
+        """A plan turned out to be money by now: count it without waiting for the webhook."""
+        since = self._today() - timedelta(days=_SEARCH_DAYS)
+        for payment in self._finmap.received_since(since):
+            if payment.external_id == external_id:
+                self._apply(payment)
+                return True
+        return False
 
     def _ask_for_missing(self, deal: Deal, names: tuple[str, ...]) -> None:
         """Tell the manager, once, what the deal lacks before it can be expected in Finmap."""
@@ -165,21 +183,18 @@ class MoneyService:
     def _apply(self, payment: Payment) -> bool:
         """Count the payment towards its deal. False when a person has to say which one."""
         known = self._store.money.payment(payment.id)
-        if known is not None and known.deal_id is not None:
+        if known and known.deal_id and self._store.crm.get("deals", known.deal_id):
             deal_id: str | None = known.deal_id
             reason = known.reason
         else:
             match = match_payment(payment, self._candidates())
             deal_id, reason = (match.deal.id if match.deal else None), match.reason
         self._store.money.save_payment(payment, deal_id, reason)
+        self._store.money.drop_plan(payment.external_id)  # if there was one, this is it, received
         if deal_id is None:
             self._ask_about(payment, reason)
             return False
         self._store.access.withdraw_task(_review_key(payment.id), self._now())
-        plan = self._store.money.plan(deal_id)
-        if plan is not None and plan.external_id == payment.external_id:
-            # The plan has become this payment, so it must not be deleted from Finmap.
-            self._store.money.drop_plan(deal_id)
         log.info("payment %s goes to deal %s: %s", payment.id, deal_id, reason)
         self._settle(deal_id)
         return True
@@ -190,17 +205,15 @@ class MoneyService:
         if known is None:
             return
         self._store.money.delete_payment(operation_id)
+        self._store.access.withdraw_task(_review_key(operation_id), self._now())
         if known.deal_id is not None:
             self._settle(known.deal_id)
-            deal = self._deal(known.deal_id)
-            title = f"Оплату {known.payment.amount} грн за угодою «{deal.title}» видалено у Finmap"
-            self._ask_person(f"payment {operation_id} deleted", f"{title}: перевірте стадію угоди")
 
     def _settle(self, deal_id: str) -> None:
         """Write the total paid to the deal, and plan whatever is still owed."""
         record = self._store.crm.get("deals", deal_id)
         if record is None:
-            raise NotFoundError(f"the CRM has no deal {deal_id}")
+            return  # deleted in the CRM since
         payments = self._store.money.payments_of(deal_id)
         deal = self._deal(deal_id)
         values: dict[str, FieldValue] = {"paid": deal.paid}
@@ -210,10 +223,25 @@ class MoneyService:
             values["stage"] = self._finance.stages.paid
         self._crm.write("deals", record, values)
         deal = self._deal(deal_id)
-        if deal.amount is not None and deal.paid > deal.amount:
-            title = f"Переплата {deal.paid - deal.amount} грн за угодою «{deal.title}»"
-            self._ask_person(f"deal {deal_id} overpaid", title)
+        self._question_totals(deal)
         self._plan(deal)
+
+    def _question_totals(self, deal: Deal) -> None:
+        """Ask a person about a total that does not fit the deal, for as long as it does not."""
+        too_much = deal.paid - deal.amount if deal.amount is not None else ZERO
+        marked_paid = deal.stage == self._finance.stages.paid
+        questions = {
+            "overpaid": too_much > ZERO and f"Переплата {too_much} грн за угодою «{deal.title}»",
+            "underpaid": marked_paid
+            and deal.outstanding > ZERO
+            and f"Угода «{deal.title}» позначена як оплачена, але бракує {deal.outstanding} грн: "
+            "перевірте оплату та стадію",
+        }
+        for kind, title in questions.items():
+            if title:
+                self._ask_person(f"deal {deal.id} {kind}", title)
+            else:
+                self._store.access.withdraw_task(f"deal {deal.id} {kind}", self._now())
 
     def _candidates(self) -> list[Deal]:
         """Invoiced deals, and paid ones too, so that a second payment is noticed as such."""

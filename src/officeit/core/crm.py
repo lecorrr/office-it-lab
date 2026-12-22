@@ -70,8 +70,8 @@ def setup_guide(crm: Crm) -> str:
     for automation in crm.automations:
         place = crm.folders[automation.folder].name
         lines.append(f"**{automation.name}** (папка «{place}»)")
-        lines += ["", f"- Коли: {automation.when}"]
-        lines += [f"- Тоді: {step}" for step in automation.then]
+        lines += ["", f"- Коли: {automation.when}", "- Тоді:"]
+        lines += [f"  {number}. {step}" for number, step in enumerate(automation.then, start=1)]
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 

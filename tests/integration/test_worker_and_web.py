@@ -1,13 +1,20 @@
+import logging
+import shutil
 import threading
 import time
+from datetime import timedelta
+from pathlib import Path
 
 import httpx
 import pytest
 from pydantic import SecretStr
 
 from officeit.errors import ConfigError
+from officeit.fakes.world import FINMAP_KEY, NETHUNT_KEY, TELEGRAM_TOKEN, serving
+from officeit.services.status import describe
 from officeit.services.worker import RETRY_AFTER
 from officeit.web.app import create_app
+from officeit.wiring import Office, set_up_logging
 from tests.integration.conftest import HOOK_TOKEN, Lab
 
 KNOWN = "+380670001101"
@@ -75,6 +82,50 @@ def test_the_daily_round_runs_once_a_day_after_its_hour(lab: Lab) -> None:
     }  # fmt: skip
 
 
+def test_a_backup_brings_everything_back(lab: Lab, tmp_path: Path) -> None:
+    lab.finish_call(KNOWN)  # missed, so somebody is owed a call
+    lab.world.finmap.receive(47000, "За послуги")  # and a person has to say which deal this is
+    lab.work()
+    before = describe(lab.office.status())
+    lab.office.back_up()
+    (copy,) = (lab.office.settings.data_dir / "backups").glob("office-*.db")
+
+    restored = lab.office.settings.model_copy(update={"data_dir": tmp_path / "restored"})
+    restored.data_dir.mkdir()
+    shutil.copy(copy, restored.data_dir / "office.db")
+    office = Office(restored, company=lab.office.company, now=lab.clock)
+    try:
+        assert describe(office.status()) == before
+        assert "Треба передзвонити: 1" in before
+        assert "За послуги" in before
+    finally:
+        office.close()
+
+
+def test_backups_are_kept_for_a_month(lab: Lab) -> None:
+    folder = lab.office.settings.data_dir / "backups"
+    folder.mkdir(parents=True)
+    for number in range(40):
+        day = lab.office.today - timedelta(days=number + 1)
+        (folder / f"office-{day}.db").touch()
+    lab.office.back_up()
+    kept = sorted(path.name for path in folder.glob("office-*.db"))
+    assert (len(kept), kept[0], kept[-1]) == (30, "office-2026-11-22.db", "office-2026-12-21.db")
+
+
+def test_tokens_stay_out_of_the_log(lab: Lab, caplog: pytest.LogCaptureFixture) -> None:
+    set_up_logging()
+    caplog.set_level(logging.INFO)
+    lab.finish_call(KNOWN, talked_s=60, extension="202")
+    lab.world.finmap.receive(47000, "За послуги")  # ends in a message to Telegram
+    lab.world.finmap.receive(94500, "Рахунок АЛ-1042")
+    lab.work()
+    assert lab.world.messages
+    assert "goes to deal" in caplog.text
+    for secret in (TELEGRAM_TOKEN, HOOK_TOKEN, NETHUNT_KEY, FINMAP_KEY):
+        assert secret not in caplog.text
+
+
 def test_a_failing_daily_task_is_reported_and_the_rest_still_run(lab: Lab) -> None:
     lab.world.finmap.api_key = "revoked"
     lab.office.worker.run_daily()
@@ -127,16 +178,34 @@ def test_a_webhook_is_only_a_hint(lab: Lab) -> None:
 
 
 def test_the_service_works_on_its_own_and_reports_its_health(lab: Lab) -> None:
-    from officeit.fakes.world import serving
-
     lab.finish_call(KNOWN, talked_s=60, extension="202")
     with serving(create_app(lab.office)) as url:
         deadline = time.monotonic() + 10
         while not lab.world.nethunt.call_logs and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert httpx.get(f"{url}/health").json()["waiting"] == 0
+        _wait_for_health(url, 200)
     assert len(lab.world.nethunt.call_logs) == 1
     assert "worker" not in {thread.name for thread in threading.enumerate()}
+
+
+def test_a_service_whose_work_fails_is_not_healthy(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken() -> None:
+        raise RuntimeError("no time zone")
+
+    monkeypatch.setattr(lab.office, "work_once", broken)
+    monkeypatch.setattr("officeit.web.app._PAUSE_S", 0.01)
+    with serving(create_app(lab.office)) as url:
+        time.sleep(0.2)
+        assert httpx.get(f"{url}/health").status_code == 503
+
+
+def _wait_for_health(url: str, status: int) -> None:
+    deadline = time.monotonic() + 10
+    while httpx.get(f"{url}/health").status_code != status:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
 
 
 def test_the_service_refuses_to_start_without_a_token(lab: Lab) -> None:

@@ -1,11 +1,17 @@
 import time
+from datetime import datetime
+from datetime import time as time_of_day
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from officeit.adapters.asterisk import OfficeMode
 from officeit.core.calls import Direction, Outcome
+from officeit.core.company import Company, Hours
+from officeit.core.hours import WEEKDAYS
+from officeit.fakes.sip import Dialog, Phone, heard
+from tests.conftest import TODAY
 from tests.pbx.office import TONES, Office
-from tests.pbx.sip import Dialog, Phone, heard
 
 pytestmark = pytest.mark.pbx
 
@@ -127,3 +133,38 @@ def test_a_withheld_number_is_still_served(office: Office) -> None:
     office.wait(lambda: "menu" in heard(dialog, TONES))
     office.provider.hang_up(dialog)
     assert office.next_call().client is None
+
+
+def _hours(office: Office, **changes: object) -> Company:
+    telephony = office.company.telephony
+    return office.company.model_copy(update={"telephony": telephony.model_copy(update=changes)})
+
+
+_ALL_DAY = Hours(days=WEEKDAYS, open=time_of_day(0, 0), close=time_of_day(23, 59))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("case", ["working day", "another day", "holiday", "before opening"])
+def test_the_office_keeps_its_hours_by_kyiv_time(office: Office, case: str) -> None:
+    now = datetime.now(ZoneInfo("Europe/Kyiv"))
+    if now.hour == 23:
+        pytest.skip("too close to midnight to tell the cases apart")
+    today = WEEKDAYS[now.weekday()]
+    other_days = tuple(day for day in WEEKDAYS if day != today)
+    later = Hours(days=WEEKDAYS, open=time_of_day(now.hour + 1), close=time_of_day(23, 59))  # type: ignore[arg-type]
+    company = {
+        "working day": _hours(office, hours=_ALL_DAY, closed_dates=()),
+        "another day": _hours(office, hours=_ALL_DAY.model_copy(update={"days": other_days})),
+        "holiday": _hours(office, hours=_ALL_DAY, closed_dates=(now.date(),)),
+        "before opening": _hours(office, hours=later, closed_dates=()),
+    }[case]
+    staff = company.staff_on(TODAY)
+    office.pbx.deploy(company, staff)
+    office.pbx.set_mode(OfficeMode.AUTO)
+    try:
+        dialog = office.provider.call(MAIN_NUMBER, CLIENT)
+        expected = "greeting" if case == "working day" else "closed"
+        office.wait(lambda: heard(dialog, TONES)[:1] == [expected])
+        office.provider.hang_up(dialog)
+        office.next_call()
+    finally:
+        office.pbx.deploy(office.company, staff)

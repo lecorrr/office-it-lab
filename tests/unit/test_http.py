@@ -3,6 +3,7 @@ from collections.abc import Callable, Iterator
 import httpx
 import pytest
 
+from officeit.adapters.google import throttled
 from officeit.adapters.http import Api
 from officeit.errors import (
     AuthError,
@@ -102,6 +103,21 @@ def test_a_refusal_says_why(api: Api, server: Server, status: int, error: type[E
     server.answers = [httpx.Response(status, text="the field\n  is wrong")]
     with pytest.raises(error, match=f"Test: GET /x: {status} the field is wrong"):
         api.get("/x")
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        (403, {"error": {"errors": [{"reason": "userRateLimitExceeded"}]}}, True),
+        (403, {"error": {"errors": [{"reason": "forbidden"}]}}, False),
+        (403, {"error": "forbidden"}, False),
+        (403, [], False),
+        (429, {}, True),
+        (500, {}, False),
+    ],
+)
+def test_google_also_says_slow_down_with_403(status: int, body: object, expected: bool) -> None:
+    assert throttled(httpx.Response(status, json=body)) is expected
 
 
 def test_a_page_instead_of_data_is_an_error(api: Api, server: Server) -> None:

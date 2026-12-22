@@ -21,8 +21,9 @@ queues:
   logistics: {name: Відділ логістики, lead: nadiia.tkach, wait_s: 45}
   accounting: {name: Бухгалтерія, lead: larysa.shevchuk, wait_s: 45}
 # Countries our phones may call. Anything else is refused, which is what stops a stolen SIP
-# password from running up a bill.
-allowed_prefixes: ["+380", "+48", "+49", "+370", "+1"]
+# password from running up a bill. For the USA list area codes, such as "+1212": a plain "+1" is
+# also the Caribbean, where such calls usually go.
+allowed_prefixes: ["+380", "+48", "+49", "+370"]
 # A client the CRM knows is put through to their own manager first, for this long.
 manager_ring_s: 15
 # A missed call must be returned within this many working minutes, or the lead hears of it.

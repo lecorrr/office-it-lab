@@ -1,10 +1,12 @@
 """The administrator's command line."""
 
 import getpass
+import json
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, datetime
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Annotated
 
@@ -16,8 +18,10 @@ from officeit.adapters.asterisk import OfficeMode
 from officeit.company import load_company
 from officeit.core.access import Finding, Step
 from officeit.core.crm import setup_guide
-from officeit.errors import OfficeItError
+from officeit.errors import ConfigError, OfficeItError
 from officeit.fakes.hooks import http_hook
+from officeit.fakes.ring import Attempt, ring
+from officeit.fakes.sip import Phone
 from officeit.fakes.world import World
 from officeit.services.status import describe
 from officeit.settings import load_settings
@@ -110,7 +114,7 @@ def crm_guide(out: Annotated[Path | None, typer.Option(help="Write to this file.
 
 @crm.command("refresh")
 def crm_refresh() -> None:
-    """Copy the CRM now instead of waiting for the night."""
+    """Copy the CRM now instead of waiting for the morning."""
     with _office() as office:
         for folder, count in office.crm.refresh().items():
             print(f"{office.company.crm.folders[folder].name}: {count}")
@@ -168,6 +172,32 @@ def phones_mode(mode: OfficeMode) -> None:
         print(f"Режим телефонії: {mode.value}")
 
 
+@phones.command("ring")
+def phones_ring(
+    client: str,
+    press: Annotated[str, typer.Option(help="Keys the client presses in the menu.")] = "",
+    talk: Annotated[int, typer.Option(help="Seconds to talk for.")] = 5,
+    answer: Annotated[
+        str, typer.Option(help="An extension to answer from, when no real phone is on.")
+    ] = "",
+) -> None:
+    """Call the office as this client, through the stand-in provider. For trying things out."""
+    with _office() as office:
+        settings = office.settings
+        if not ip_address(settings.trunk_host).is_loopback:
+            raise ConfigError("OFFICEIT_TRUNK_HOST is a real provider; phone the office instead")
+        attempt = Attempt(
+            office.company.telephony.main_number,
+            client,
+            press=press,
+            talk_s=talk,
+            answer=(answer, office.pbx.password(answer)) if answer else None,
+        )
+        server = (settings.sip_host, settings.sip_port)
+        reached = ring(server, settings.trunk_host, attempt, print)
+    raise typer.Exit(code=0 if reached else 1)
+
+
 @money.command("review")
 def money_review() -> None:
     """List payments that a person has to assign to a deal."""
@@ -187,7 +217,7 @@ def money_assign(payment: str, deal: str) -> None:
 
 @money.command("reconcile")
 def money_reconcile() -> None:
-    """Compare Finmap with the CRM now instead of waiting for the night."""
+    """Compare Finmap with the CRM now instead of waiting for the morning."""
     with _office() as office:
         print(f"Виправлено: {office.money.reconcile(office.today)}")
 
@@ -240,7 +270,7 @@ def serve(host: str = "127.0.0.1", port: int = 8830) -> None:
 
 @app.command()
 def fakes(host: str = "127.0.0.1", port: int = 8831, hooks: str = "") -> None:
-    """Run the stand-ins for NetHunt, Finmap, Google and Telegram, filled with invented data."""
+    """Run the stand-ins for NetHunt, Finmap, Google, Telegram and the telephony provider."""
     set_up_logging()
     settings = load_settings()
     world = World(load_company(settings.company_dir), utc_now)
@@ -248,7 +278,35 @@ def fakes(host: str = "127.0.0.1", port: int = 8831, hooks: str = "") -> None:
     if hooks:
         hook = http_hook(hooks, settings.secret("hook_token"))
         world.nethunt.hook = world.finmap.hook = hook
-    uvicorn.run(world.app(), host=host, port=port, access_log=False)
+    provider = Phone(
+        (settings.sip_host, settings.sip_port),
+        host=settings.trunk_host,
+        port=settings.trunk_port,
+        answer_after_s=2,
+        hang_up_after_s=20,
+    )
+    try:
+        uvicorn.run(world.app(), host=host, port=port, access_log=False)
+    finally:
+        provider.close()
+
+
+@app.command("n8n-credentials")
+def n8n_credentials() -> None:
+    """Print the credentials that the n8n workflows use, for n8n's import command."""
+    settings = load_settings()
+    nethunt = {
+        "email": settings.nethunt_email,
+        "apiKey": settings.secret("nethunt_api_key"),
+        "baseUrl": settings.nethunt_url,
+    }
+    lead = {"name": "X-Lead-Token", "value": settings.secret("lead_token")}
+    form = "Токен форми на сайті"
+    credentials = [
+        {"id": "NetHuntCredent01", "name": "NetHunt", "type": "netHuntApi", "data": nethunt},
+        {"id": "LeadFormToken001", "name": form, "type": "httpHeaderAuth", "data": lead},
+    ]
+    print(json.dumps(credentials, ensure_ascii=False))
 
 
 @app.command("demo")

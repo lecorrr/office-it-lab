@@ -1,6 +1,7 @@
-"""A small SIP phone for the tests: registers, calls, answers, presses keys and listens.
+"""A small SIP phone: registers, calls, answers, presses keys and listens.
 
-The test announcements are pure tones, one pitch each, so a phone can tell which one it heard.
+It stands in for people in the tests and for the telephony provider in the demo. The tests'
+announcements are pure tones, one pitch each, so a phone can tell which one it heard.
 """
 
 import hashlib
@@ -74,6 +75,7 @@ class Phone:
         password: str = "",
         *,
         host: str = HOST,
+        port: int = 0,
         answer_after_s: float | None = 0.3,
         hang_up_after_s: float | None = None,
     ) -> None:
@@ -90,7 +92,7 @@ class Phone:
         self._closing = threading.Event()
         self._registered = False
         self._socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self._socket.bind((host, 0))
+        self._socket.bind((host, port))
         self._socket.settimeout(0.1)
         self.port = self._socket.getsockname()[1]
         self._threads: list[threading.Thread] = []

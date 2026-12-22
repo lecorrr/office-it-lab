@@ -15,7 +15,7 @@ from officeit.adapters.google import Directory, ServiceAccount, google_api
 from officeit.adapters.http import Api
 from officeit.adapters.nethunt import NetHunt, nethunt_api
 from officeit.adapters.telegram import LogNotifier, Notifier, Telegram, telegram_api
-from officeit.company import load_company
+from officeit.company import fingerprint, load_company
 from officeit.core.company import Company
 from officeit.errors import BudgetError, ConfigError
 from officeit.pbx import PbxOptions, Trunk
@@ -31,6 +31,20 @@ from officeit.store import Database, Job, Store, UsageStore
 
 # What is left of the month's requests is kept for calls and payments, not for copies and audits.
 _RESERVED_SHARE = 0.2
+_BACKUPS_KEPT = 30  # one a day
+# Built again when the company's files change. The connections underneath stay.
+_BUILT_FROM_COMPANY = (
+    "nethunt",
+    "finmap",
+    "directory",
+    "crm",
+    "people",
+    "calls",
+    "money",
+    "worker",
+)
+
+log = logging.getLogger(__name__)
 
 
 def utc_now() -> datetime:
@@ -82,6 +96,8 @@ class Office:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.settings = settings
+        # Files are watched only when the company was read from them.
+        self._files = None if company else fingerprint(settings.company_dir)
         self.company = company or load_company(settings.company_dir)
         self.store = Store(Database(settings.data_dir / "office.db"))
         self.spool = Spool(settings.pbx_spool_dir)
@@ -94,6 +110,25 @@ class Office:
             api.close()
         self.store.db.close()
 
+    def reload_company(self) -> None:
+        """Take in the company's files if they changed. With a mistake in them, the version that
+        is running stays."""
+        if self._files is None:
+            return
+        found = fingerprint(self.settings.company_dir)
+        if found == self._files:
+            return
+        self._files = found
+        try:
+            self.company = load_company(self.settings.company_dir)
+        except ConfigError as error:
+            log.error("the company's files were changed and are wrong: %s", error)
+            self.notifier.send(f"У файлах компанії помилка, діє попередня версія. {error}")
+            return
+        for name in _BUILT_FROM_COMPANY:
+            self.__dict__.pop(name, None)
+        log.info("the company's files were changed and read again")
+
     @property
     def zone(self) -> ZoneInfo:
         return ZoneInfo(self.company.telephony.time_zone)
@@ -104,21 +139,32 @@ class Office:
 
     @cached_property
     def nethunt(self) -> NetHunt:
+        return NetHunt(self._nethunt_api, self.company.crm.time_zone)
+
+    @cached_property
+    def _nethunt_api(self) -> Api:
         settings = self.settings
         if not settings.nethunt_email:
             raise ConfigError("OFFICEIT_NETHUNT_EMAIL is not set")
         meter = MonthlyMeter(self.store.usage, "NetHunt", settings.nethunt_monthly_calls, self.now)
         key = settings.secret("nethunt_api_key")
-        api = self._keep(nethunt_api(settings.nethunt_email, key, settings.nethunt_url, meter))
-        return NetHunt(api, self.company.crm.time_zone)
+        return self._keep(nethunt_api(settings.nethunt_email, key, settings.nethunt_url, meter))
 
     @cached_property
     def finmap(self) -> Finmap:
+        return Finmap(self._finmap_api, self.zone)
+
+    @cached_property
+    def _finmap_api(self) -> Api:
         key = self.settings.secret("finmap_api_key")
-        return Finmap(self._keep(finmap_api(key, self.settings.finmap_url)), self.zone)
+        return self._keep(finmap_api(key, self.settings.finmap_url))
 
     @cached_property
     def directory(self) -> Directory:
+        return Directory(self._google_api, self.company.access.domain)
+
+    @cached_property
+    def _google_api(self) -> Api:
         settings = self.settings
         auth: httpx.Auth
         if settings.google_key_file is not None:
@@ -129,8 +175,7 @@ class Office:
             auth = _Bearer(settings.google_token.get_secret_value())
         else:
             raise ConfigError("OFFICEIT_GOOGLE_KEY_FILE is not set")
-        api = self._keep(google_api(auth, settings.google_url))
-        return Directory(api, self.company.access.domain)
+        return self._keep(google_api(auth, settings.google_url))
 
     @cached_property
     def pbx(self) -> Pbx:
@@ -215,6 +260,7 @@ class Office:
 
     def work_once(self) -> None:
         """One round of background work: new calls, queued jobs, alerts, the daily round."""
+        self.reload_company()
         self.calls.collect(self.spool, self.now())
         self.worker.run_due()
         self.calls.alert_overdue(self.now())
@@ -237,9 +283,12 @@ class Office:
     def back_up(self) -> str:
         """Save the database and a readable copy of the CRM, by date."""
         folder = self.settings.data_dir / "backups"
-        crm = self.crm.backup(folder, self.now())
+        self.crm.backup(folder, self.now())
         self.store.db.backup(folder / f"office-{self.now():%Y-%m-%d}.db")
-        return str(crm.parent)
+        for kind in ("nethunt-*.jsonl.gz", "office-*.db"):
+            for old in sorted(folder.glob(kind))[:-_BACKUPS_KEPT]:
+                old.unlink()
+        return str(folder)
 
     def _purge_recordings(self) -> int:
         return self.calls.purge_recordings(self.settings.pbx_recordings_dir, self.now())

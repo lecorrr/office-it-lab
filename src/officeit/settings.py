@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     public_url: str = "http://127.0.0.1:8830"
     # Part of the webhooks' addresses, and what signs the links to recordings.
     hook_token: SecretStr = _NOT_SET
+    lead_token: SecretStr = _NOT_SET  # what the website sends along with a lead, checked by n8n
 
     nethunt_email: str = ""
     nethunt_api_key: SecretStr = _NOT_SET
@@ -37,13 +38,17 @@ class Settings(BaseSettings):
     telegram_chat_id: str = ""
     telegram_url: str = telegram.BASE_URL
 
-    pbx_url: str = "http://127.0.0.1:8088"
+    pbx_url: str = "http://127.0.0.1:8832"
     pbx_password: SecretStr = _NOT_SET
     pbx_office_dir: Path = Path("var/pbx/office")
     pbx_spool_dir: Path = Path("var/pbx/calls")
     pbx_recordings_dir: Path = Path("var/pbx/recordings")
     pbx_route_url: str = "http://127.0.0.1:8830/pbx/route"
-    trunk_host: str = "127.0.0.1"
+    # Where the PBX listens for phones, and where the provider's line comes from. The second
+    # default is the stand-in provider: another loopback address, so the PBX can tell it apart.
+    sip_host: str = "127.0.0.1"
+    sip_port: int = 5060
+    trunk_host: str = "127.0.0.2"
     trunk_port: int = 5060
     trunk_username: str = ""
     trunk_password: SecretStr = _NOT_SET
