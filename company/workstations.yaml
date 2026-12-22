@@ -1,0 +1,43 @@
+# What a work computer has to look like. `officeit desk kit` packs this for one person together
+# with the setup scripts, and `officeit desk computers` compares it with what the GLPI Agent on
+# each computer reports.
+windows_build: 26100  # Windows 11 24H2
+ubuntu_release: "24.04"
+free_disk_gb: 15
+seen_within_days: 14
+screen_lock_min: 10
+
+# `name` is how the program's name begins in Windows' list of installed programs, `id` its name in
+# winget or apt. What a catalogue does not have comes from its authors and is checked by its hash.
+# A program is expected only on the systems named here.
+programs:
+  - name: Google Chrome
+    windows: {id: Google.Chrome}
+  - name: 7-Zip
+    windows: {id: 7zip.7zip}
+    ubuntu: {id: 7zip}
+  - name: Linphone
+    only_with_phone: true
+    windows: {id: BelledonneCommunications.Linphone}
+    ubuntu: {id: linphone-desktop}
+  - name: GLPI Agent
+    windows: {id: GLPI-Project.GLPI-Agent}
+    ubuntu:
+      id: glpi-agent
+      url: https://github.com/glpi-project/glpi-agent/releases/download/1.22/glpi-agent_1.22-1_all.deb
+      sha256: 8222a5ab3fbfac04275d018dafcf23cdcad3345aec65ca4770319cc1f67e65dd
+  - name: RustDesk
+    windows:
+      url: https://github.com/rustdesk/rustdesk/releases/download/1.5.5/rustdesk-1.5.5-x86_64.msi
+      sha256: ce62a2b8a9071c295eb7a8661854005caeca502a27d99fee377ebc5e775efa8b
+    ubuntu:
+      id: rustdesk
+      url: https://github.com/rustdesk/rustdesk/releases/download/1.5.5/rustdesk-1.5.5-x86_64.deb
+      sha256: 351ad84e10042e061170287ef5332c9fd8d2c8a41596441ea1fefbc452f4f26f
+# Other remote control programs, and what usually brings viruses. Finding one opens a ticket.
+forbidden: [AnyDesk, TeamViewer, Ammyy, uTorrent, BitTorrent, MediaGet]
+
+# The company's own RustDesk server. The key is its public one: `make desk` prints it.
+remote_help: {server: help.autolan.example, key: ""}
+# Where the agents send what they see. The computers have to be able to reach it.
+inventory_url: https://desk.autolan.example/front/inventory.php

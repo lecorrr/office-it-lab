@@ -23,7 +23,7 @@ def _apply(lab: Lab) -> dict[str, str]:
 def _with_people(lab: Lab, company: Company) -> PeopleService:
     office = lab.office
     return PeopleService(
-        company, office.store, office.directory, office.pbx, office.crm, now=lab.clock
+        company, office.store, office.directory, office.pbx, office.crm, None, now=lab.clock
     )
 
 

@@ -4,25 +4,32 @@ import getpass
 import json
 import sys
 from collections.abc import Iterator
-from contextlib import contextmanager
-from datetime import date, datetime
+from contextlib import closing, contextmanager
+from datetime import date, datetime, timedelta
 from ipaddress import ip_address
 from pathlib import Path
+from textwrap import indent
 from typing import Annotated
+from urllib.parse import urlsplit
 
+import httpx
 import typer
 import uvicorn
 
 from officeit import __version__, demo
 from officeit.adapters.asterisk import OfficeMode
+from officeit.adapters.http import Api
 from officeit.company import load_company
 from officeit.core.access import Finding, Step
 from officeit.core.crm import setup_guide
 from officeit.errors import ConfigError, OfficeItError
+from officeit.fakes.agents import LAPTOPS, report
 from officeit.fakes.hooks import http_hook
 from officeit.fakes.ring import Attempt, ring
 from officeit.fakes.sip import Phone
 from officeit.fakes.world import World
+from officeit.services.desk_console import console_script
+from officeit.services.desk_report import describe_tickets
 from officeit.services.status import describe
 from officeit.settings import load_settings
 from officeit.web.app import create_app
@@ -34,8 +41,9 @@ crm = typer.Typer(no_args_is_help=True, help="NetHunt: setup, data quality, back
 phones = typer.Typer(no_args_is_help=True, help="The office PBX.")
 money = typer.Typer(no_args_is_help=True, help="Payments between Finmap and NetHunt.")
 tasks = typer.Typer(no_args_is_help=True, help="What only a person can do.")
+desk = typer.Typer(no_args_is_help=True, help="The help desk: GLPI, the bot and the computers.")
 for name, group in {
-    "people": people, "crm": crm, "phones": phones, "money": money, "tasks": tasks,
+    "people": people, "crm": crm, "phones": phones, "money": money, "tasks": tasks, "desk": desk,
 }.items():  # fmt: skip
     app.add_typer(group, name=name)
 
@@ -222,6 +230,97 @@ def money_reconcile() -> None:
         print(f"Виправлено: {office.money.reconcile(office.today)}")
 
 
+@desk.command("bootstrap")
+def desk_bootstrap() -> None:
+    """Print the script that prepares a new GLPI; `make desk` pipes it into GLPI's container."""
+    with _office() as office:
+        settings = office.settings
+        password = settings.secret("glpi_password")
+        login, url = settings.glpi_login, settings.glpi_url
+        print(console_script(office.company, office.today, url, login, password), end="")
+
+
+@desk.command("plan")
+def desk_plan() -> None:
+    """Show how GLPI differs from support.yaml, telephony.yaml and the articles."""
+    with _office() as office:
+        _print_changes(office.desk_setup.plan())
+
+
+@desk.command("apply")
+def desk_apply() -> None:
+    """Put the working hours, deadlines, topics and articles into GLPI."""
+    with _office() as office:
+        office.check_desk()
+        _print_changes(office.desk_setup.apply())
+
+
+@desk.command("computers")
+def desk_computers() -> None:
+    """Compare every computer with workstations.yaml. Exit code 1 when something is wrong."""
+    with _office() as office:
+        reviewed = office.computers.review()
+        for computer, problems in reviewed:
+            print(f"{office.computers.label(computer)}: {'; '.join(problems) or 'усе гаразд'}")
+        raise typer.Exit(code=1 if any(problems for _, problems in reviewed) else 0)
+
+
+@desk.command("laptops")
+def desk_laptops() -> None:
+    """Report the invented company's laptops to GLPI as their agents would. For trying it out."""
+    url = load_settings().glpi_url
+    if urlsplit(url).hostname != "127.0.0.1":
+        raise ConfigError("OFFICEIT_GLPI_URL is not on this machine; install the agent instead")
+    for laptop in LAPTOPS:
+        report(url, laptop)
+        print(f"{laptop.name}: {laptop.login}")
+
+
+@desk.command("report")
+def desk_report(days: int = 7) -> None:
+    """How many requests there were, what about, and how many were dealt with in time."""
+    with _office() as office:
+        until = office.now()
+        tickets = office.store.desk.opened_between(until - timedelta(days=days), until)
+        print(describe_tickets(tickets, until))
+
+
+@desk.command("write")
+def desk_write(
+    login: str,
+    text: Annotated[str, typer.Argument()] = "",
+    press: Annotated[str, typer.Option(help="Press the button that says this.")] = "",
+    share_number: Annotated[
+        bool, typer.Option(help="Press the button that tells who I am.")
+    ] = False,
+) -> None:
+    """Write to the bot as this employee, through the stand-in for Telegram."""
+    body = {"press": press} if press else {"share_number": True} if share_number else {"text": text}
+    if body == {"text": ""}:
+        raise typer.BadParameter("nothing to say: give a text, --press or --share-number")
+    with closing(_telegram_stand_in()) as telegram:
+        telegram.write("POST", f"/{login}", body)
+
+
+@desk.command("chat")
+def desk_chat(login: str) -> None:
+    """Show what this employee and the bot have said, on the stand-in for Telegram."""
+    with closing(_telegram_stand_in()) as telegram:
+        messages = telegram.get(f"/{login}")
+    for message in messages:
+        print(f"{'бот' if message['bot'] else login}:")
+        print(indent(message["text"], "    "))
+        if message["buttons"]:
+            print(f"    [{'] ['.join(message['buttons'])}]")
+
+
+def _telegram_stand_in() -> Api:
+    url = load_settings().telegram_url
+    if urlsplit(url).hostname != "127.0.0.1":
+        raise ConfigError("OFFICEIT_TELEGRAM_URL is the real Telegram; write to the bot there")
+    return Api("the stand-in for Telegram", httpx.Client(base_url=f"{url}/people"))
+
+
 @tasks.command("list")
 def tasks_list() -> None:
     with _office() as office:
@@ -328,6 +427,13 @@ def _print_steps(office: Office, steps: tuple[Step, ...]) -> None:
         for step in steps:
             if step.login == login:
                 print(f"  - {step}")
+
+
+def _print_changes(changes: list[str]) -> None:
+    for change in changes:
+        print(change)
+    if not changes:
+        print("GLPI налаштовано, змін не потрібно")
 
 
 def _print_findings(findings: tuple[Finding, ...]) -> None:

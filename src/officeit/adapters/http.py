@@ -1,8 +1,10 @@
 """HTTP calls to other systems, with one policy for retries and errors."""
 
+import json
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 from typing import Any, Protocol
 
 import httpx
@@ -42,7 +44,7 @@ class Api:
 
     Reads, and writes that are safe to repeat, are tried again after a failure. Any other
     write that gets no clear answer raises OutcomeUnknownError: the caller has to look at
-    what happened before sending it again.
+    what happened before sending it again. `pauses_s` are the waits between the tries.
     """
 
     def __init__(
@@ -52,12 +54,14 @@ class Api:
         *,
         meter: Meter | None = None,
         throttled: Callable[[httpx.Response], bool] = lambda response: response.status_code == 429,
+        pauses_s: Sequence[float] = _PAUSES_S,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.name = name
         self._client = client
         self._meter = meter or Unlimited()
         self._throttled = throttled
+        self._pauses_s = pauses_s
         self._sleep = sleep
 
     def close(self) -> None:
@@ -77,6 +81,21 @@ class Api:
     ) -> Any:
         return self._send(method, path, params, body, repeatable=repeatable, urgent=True)
 
+    def upload(self, path: str, about: object, name: str, content: bytes) -> Any:
+        """Send a file with a description of it, the way GLPI expects them."""
+        what = f"{self.name}: POST {path}"
+        files: dict[str, tuple[str | None, str | bytes, str | None]] = {
+            "uploadManifest": (None, json.dumps(about), "application/json"),
+            "filename[0]": (name, content, None),
+        }
+        send = partial(self._client.post, path, files=files)
+        return _json(what, self._exchange(what, send, repeatable=False))
+
+    def download(self, url: str) -> bytes:
+        # The address is not mentioned in errors, because it may carry a token.
+        send = partial(self._client.get, url)
+        return self._exchange(f"{self.name}: a file", send, repeatable=True).content
+
     def _send(
         self,
         method: str,
@@ -87,14 +106,14 @@ class Api:
         repeatable: bool,
         urgent: bool,
     ) -> Any:
-        for pause in (*_PAUSES_S, None):
+        for pause in (*self._pauses_s, None):
             self._meter.spend(urgent=urgent)
             try:
                 return self._once(method, path, params, body, repeatable=repeatable)
             except UnavailableError as error:
                 wait = pause if error.retry_after_s is None else error.retry_after_s
                 # A long wait belongs in the job queue, not in a sleeping thread.
-                if pause is None or wait is None or wait > max(_PAUSES_S):
+                if pause is None or wait is None or wait > max(self._pauses_s):
                     raise
                 log.warning("%s; trying again in %s s", error, wait)
                 self._sleep(wait)
@@ -104,8 +123,14 @@ class Api:
         self, method: str, path: str, params: Params | None, body: object, *, repeatable: bool
     ) -> Any:
         what = f"{self.name}: {method} {path}"
+        send = partial(self._client.request, method, path, params=params, json=body)
+        return _json(what, self._exchange(what, send, repeatable=repeatable))
+
+    def _exchange(
+        self, what: str, send: Callable[[], httpx.Response], *, repeatable: bool
+    ) -> httpx.Response:
         try:
-            response = self._client.request(method, path, params=params, json=body)
+            response = send()
         except _NEVER_SENT as error:
             raise UnavailableError(f"{what}: cannot connect ({type(error).__name__})") from error
         except httpx.TransportError as error:
@@ -114,7 +139,7 @@ class Api:
                 raise UnavailableError(message) from error
             raise OutcomeUnknownError(message) from error
         if response.is_success:
-            return _json(what, response)
+            return response
         raise self._error(what, response, repeatable=repeatable)
 
     def _error(self, what: str, response: httpx.Response, *, repeatable: bool) -> RemoteError:

@@ -9,11 +9,13 @@ from pydantic import SecretStr
 
 from officeit.core.calls import Call, Direction
 from officeit.core.company import Company
+from officeit.core.tickets import from_html
 from officeit.fakes.hooks import http_hook
 from officeit.fakes.pbx import FakePbx
 from officeit.fakes.world import (
     EMAIL,
     FINMAP_KEY,
+    GLPI_PASSWORD,
     GOOGLE_TOKEN,
     NETHUNT_KEY,
     TELEGRAM_CHAT,
@@ -30,6 +32,7 @@ _TOKEN = "demo"  # noqa: S105 - the servers live for a few seconds, on the loopb
 _CLIENT = "+380670001101"
 _STRANGER = "+380501112233"
 _ADMIN = "andrii.kravets"
+_SELLER = "taras.melnyk"
 
 
 class _Day:
@@ -85,6 +88,8 @@ def _settings(root: Path, fakes_url: str, pbx_url: str) -> Settings:
         telegram_bot_token=SecretStr(TELEGRAM_TOKEN),
         telegram_chat_id=TELEGRAM_CHAT,
         telegram_url=f"{fakes_url}/telegram",
+        glpi_url=f"{fakes_url}/glpi",
+        glpi_password=SecretStr(GLPI_PASSWORD),
         pbx_url=pbx_url,
         pbx_password=SecretStr("demo"),
         pbx_office_dir=root / "office",
@@ -96,21 +101,25 @@ def _settings(root: Path, fakes_url: str, pbx_url: str) -> Settings:
 def _play(office: Office, world: World, day: _Day) -> None:
     _morning(office, world, day)
     _phones(office, world, day)
+    _support(office, world, day)
     _payments(office, world, day)
     day.at("18:00", "Підсумок дня")
     day.say(*describe(office.status()).splitlines())
 
 
-def _last_friday(office: Office, day: _Day) -> None:
+def _last_friday(office: Office, world: World, day: _Day) -> None:
     """Everybody who worked last week has what they need, confirmed by the administrator."""
     office.crm.refresh()
+    office.desk_setup.apply()
     office.people.apply(office.today - timedelta(days=3), _ADMIN)
     for task in office.store.access.tasks():
         office.store.access.close_task(task.id, _ADMIN, day())
+    world.telegram.share_number(_SELLER)
+    _hear(office)
 
 
 def _morning(office: Office, world: World, day: _Day) -> None:
-    _last_friday(office, day)
+    _last_friday(office, world, day)
     day.at("08:30", "Перевірка доступів перед початком тижня")
     for finding in office.people.review(office.today):
         day.say(f"[{finding.severity}] {finding.login}: {finding.text}")
@@ -118,6 +127,11 @@ def _morning(office: Office, world: World, day: _Day) -> None:
     day.at("08:35", "Одна команда закриває доступ Дмитра, який пішов, і готує все для Максима")
     for step in office.people.apply(office.today, _ADMIN).steps:
         day.say(f"{step.login}: {step}")
+
+    day.at("08:45", "Що не так із комп'ютерами")
+    for computer, problems in office.computers.review():
+        if problems:
+            day.say(f"{office.computers.label(computer)}: {'; '.join(problems)}")
 
     day.at("08:50", "Що не так із даними в NetHunt")
     for issue in office.crm.audit(office.today):
@@ -147,6 +161,33 @@ def _phones(office: Office, world: World, day: _Day) -> None:
     day.at("10:31", "Ірина передзвонює")
     _call(office, day, "3", _STRANGER, talked_s=95, extension="203", direction=Direction.OUT)
     day.say(f"Відкритих передзвонів: {len(office.store.calls.open_callbacks())}")
+
+
+def _support(office: Office, world: World, day: _Day) -> None:
+    chat, glpi = world.telegram.chat(_SELLER), world.glpi
+    day.at("11:05", "Тарас пише боту: «Клієнт мене не чує, гарнітура нова»")
+    world.telegram.write(_SELLER, "Клієнт мене не чує, гарнітура нова")
+    _hear(office)
+    day.say(*chat.said[-1].splitlines())
+    (ticket,) = (known.id for known in office.store.desk.unfinished(_SELLER))
+    card = next(note for note in glpi.items("ITILFollowup") if note["items_id"] == ticket)
+    day.say("У GLPI поруч зі зверненням видно:", *from_html(card["content"]).split("\n\n"))
+
+    day.at("11:18", "Андрій підключився через RustDesk і написав у GLPI, що зробив")
+    glpi.solve(ticket, _ADMIN, "У Linphone було вибрано вбудований мікрофон. Вибрав гарнітуру.")
+    _hear(office)
+    day.say(*filter(None, chat.said[-1].splitlines()))
+    world.telegram.press(_SELLER, "Працює")
+    _hear(office)
+    day.say("Тарас натискає «Працює».", chat.said[-1])
+
+
+def _hear(office: Office) -> None:
+    """What happens every few seconds: the bot's messages, GLPI's changes, the queued work."""
+    office.desk.listen(0)
+    office.worker.run_due()
+    office.desk.sync()
+    office.worker.run_due()
 
 
 def _payments(office: Office, world: World, day: _Day) -> None:

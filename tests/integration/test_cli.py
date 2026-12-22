@@ -6,29 +6,20 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from pydantic import SecretStr
-from typer.testing import CliRunner, Result
+from typer.testing import CliRunner
 
 from officeit import __version__, cli
 from officeit.fakes.world import serving
-from officeit.wiring import Office
-from tests.conftest import ROOT
-from tests.integration.conftest import Lab
+from tests.integration.conftest import Lab, Run, commands
 
 
 @pytest.fixture
-def run(lab: Lab, monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
+def run(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> Run:
     """Runs commands against the lab: same settings, same clock."""
-    monkeypatch.setattr(cli, "load_settings", lambda: lab.office.settings)
-    monkeypatch.setattr(lab.office.settings, "company_dir", ROOT / "company")
-    monkeypatch.setattr(cli, "Office", lambda settings: Office(settings, now=lab.clock))
-
-    def invoke(*arguments: str) -> Result:
-        return CliRunner().invoke(cli.app, arguments)
-
-    return invoke
+    return commands(lab.office.settings, lab.clock, monkeypatch)
 
 
-def test_a_joiner_from_the_plan_to_an_empty_plan(run, lab: Lab) -> None:  # type: ignore[no-untyped-def]
+def test_a_joiner_from_the_plan_to_an_empty_plan(run: Run, lab: Lab) -> None:
     planned = run("people", "plan")
     assert "Максим Руденко (maksym.rudenko)\n  - створити обліковий запис Google" in planned.output
     assert "maksym.rudenko@autolan.example" not in lab.world.google.users
@@ -46,14 +37,14 @@ def test_a_joiner_from_the_plan_to_an_empty_plan(run, lab: Lab) -> None:  # type
     assert any("dmytro.lysenko: заблокувати обліковий запис" in line for line in log)
 
 
-def test_the_plan_can_look_ahead(run) -> None:  # type: ignore[no-untyped-def]
+def test_the_plan_can_look_ahead(run: Run) -> None:
     friday = run("people", "plan", "--on", "2026-12-18").output
     assert "Максим" not in friday
     assert "заблокувати" not in friday
     assert "Максим" in run("people", "plan", "--on", "2026-12-21").output
 
 
-def test_the_crm_commands(run, lab: Lab, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_the_crm_commands(run: Run, lab: Lab, tmp_path: Path) -> None:
     assert run("crm", "check").exit_code == 0
     lab.world.nethunt.folders[0].fields.remove("ЄДРПОУ")
     broken = run("crm", "check")
@@ -66,7 +57,7 @@ def test_the_crm_commands(run, lab: Lab, tmp_path: Path) -> None:  # type: ignor
     assert "backups" in run("crm", "backup").output
 
 
-def test_the_phone_commands(run, lab: Lab) -> None:  # type: ignore[no-untyped-def]
+def test_the_phone_commands(run: Run, lab: Lab) -> None:
     assert "Внутрішніх номерів: 10" in run("phones", "deploy").output
     assert "202  на зв’язку  Тарас Мельник" in run("phones", "list").output
     assert re.fullmatch(r"[0-9a-f]{32}\n", run("phones", "password", "202").output)
@@ -75,7 +66,7 @@ def test_the_phone_commands(run, lab: Lab) -> None:  # type: ignore[no-untyped-d
     assert run("phones", "mode", "asleep").exit_code == 2
 
 
-def test_the_money_commands(run, lab: Lab) -> None:  # type: ignore[no-untyped-def]
+def test_the_money_commands(run: Run, lab: Lab) -> None:
     payment = lab.world.finmap.receive(47000, "За послуги")
     assert "Виправлено: 1" in run("money", "reconcile").output
     assert payment in run("money", "review").output
@@ -84,7 +75,7 @@ def test_the_money_commands(run, lab: Lab) -> None:  # type: ignore[no-untyped-d
     assert run("money", "review").output == ""
 
 
-def test_the_status_names_what_needs_attention(run, lab: Lab) -> None:  # type: ignore[no-untyped-def]
+def test_the_status_names_what_needs_attention(run: Run, lab: Lab) -> None:
     lab.finish_call("+380670001101")
     text = run("status").output
     assert "Дзвінки сьогодні: 1, без відповіді: 1" in text
@@ -94,7 +85,9 @@ def test_the_status_names_what_needs_attention(run, lab: Lab) -> None:  # type: 
     assert run("version").output == f"{__version__}\n"
 
 
-def test_the_long_running_commands_start(run, lab: Lab, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
+def test_the_long_running_commands_start(
+    run: Run, lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """`officeit serve` and `officeit fakes`, up to the web server and back down again."""
     answers: list[object] = []
 
@@ -110,22 +103,23 @@ def test_the_long_running_commands_start(run, lab: Lab, monkeypatch: pytest.Monk
     assert len(answers) == 2
 
 
-def test_the_credentials_for_n8n(run, lab: Lab) -> None:  # type: ignore[no-untyped-def]
+def test_the_credentials_for_n8n(run: Run, lab: Lab) -> None:
     lab.office.settings.lead_token = SecretStr("lead")
     nethunt, lead = json.loads(run("n8n-credentials").output)
     assert nethunt["data"]["baseUrl"] == lab.office.settings.nethunt_url
     assert lead["data"] == {"name": "X-Lead-Token", "value": "lead"}
 
 
-def test_a_real_provider_is_not_impersonated(run, lab: Lab) -> None:  # type: ignore[no-untyped-def]
+def test_a_real_provider_is_not_impersonated(run: Run, lab: Lab) -> None:
     lab.office.settings.trunk_host = "203.0.113.7"
     assert "is a real provider" in str(run("phones", "ring", "+380670001101").exception)
 
 
-def test_the_demo_plays_to_the_end(run) -> None:  # type: ignore[no-untyped-def]
+def test_the_demo_plays_to_the_end(run: Run) -> None:
     text = run("demo").output
     assert "забрати внутрішній номер (204)" in text
     assert "стадія «Оплачено»" in text
+    assert "Дякую! Звернення №1 закрито." in text
     assert "Підсумок дня" in text
 
 

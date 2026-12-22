@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     telegram_chat_id: str = ""
     telegram_url: str = telegram.BASE_URL
 
+    # The help desk. Without an address there is none, and the administrator's tasks stay in
+    # `officeit tasks`.
+    glpi_url: str = ""
+    glpi_login: str = "officeit"
+    glpi_password: SecretStr = _NOT_SET
+
     pbx_url: str = "http://127.0.0.1:8832"
     pbx_password: SecretStr = _NOT_SET
     pbx_office_dir: Path = Path("var/pbx/office")

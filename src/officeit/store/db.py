@@ -123,6 +123,32 @@ _MIGRATIONS = (
         PRIMARY KEY (system, month)
     ) WITHOUT ROWID;
     """,
+    """
+    CREATE TABLE chats (
+        id INTEGER PRIMARY KEY,
+        login TEXT NOT NULL UNIQUE,
+        linked_at TEXT NOT NULL
+    );
+    CREATE TABLE tickets (
+        id INTEGER PRIMARY KEY,
+        login TEXT,
+        task_id INTEGER UNIQUE,
+        title TEXT NOT NULL,
+        topic TEXT NOT NULL,
+        status INTEGER NOT NULL,
+        opened_at TEXT NOT NULL,
+        answer_by TEXT,
+        solve_by TEXT,
+        answered_at TEXT,
+        solved_at TEXT,
+        seen_note INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX tickets_person ON tickets (login, status);
+    CREATE TABLE marks (
+        name TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    ) WITHOUT ROWID;
+    """,
 )
 
 

@@ -1,12 +1,14 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format check test demo env up n8n down logs node live
+.PHONY: help install format check test test-desk demo env up desk n8n down logs node live
 
 # A global PYTHONPATH, such as the one a sourced ROS 2 setup sets, would put its packages and
 # pytest plugins ahead of the virtual environment's.
 unexport PYTHONPATH
 # Without Asterisk the call tests are skipped, and with them the code that only they reach.
 COVERAGE_FLOOR = $(if $(shell command -v asterisk),96,90)
-STACK = docker compose --profile demo
+# GLPI runs with the rest once `make desk` has switched the help desk on.
+DESK = $(shell grep -qs '^OFFICEIT_GLPI_URL=http://127.0.0.1:8835$$' .env && echo --profile desk)
+STACK = docker compose --profile demo $(DESK)
 OFFICEIT = docker compose exec -T app officeit
 # One-off commands in n8n's image, on its data.
 N8N = docker compose --profile n8n run --rm --no-deps -T
@@ -17,12 +19,14 @@ help:
 	@echo "check     format, lint, import rules, types, tests and coverage; real calls if Asterisk is installed"
 	@echo "test      tests only"
 	@echo "format    format and auto-fix lint findings"
-	@echo "env       write .env with generated secrets"
+	@echo "env       write .env with generated secrets, or add what a new version needs"
 	@echo "up        build and start the PBX, the integration and the stand-ins"
+	@echo "desk      the same with a real GLPI for the help desk"
 	@echo "n8n       build the NetHunt node, start n8n and load the workflows"
 	@echo "logs      follow the logs"
 	@echo "down      stop everything (data is kept)"
 	@echo "node      lint, build and test the NetHunt node for n8n (needs Node 22.18 or later)"
+	@echo "test-desk check the assumptions about GLPI on the one that make desk started"
 	@echo "live      check the assumptions against the real NetHunt and Finmap (needs their keys)"
 
 install:
@@ -47,15 +51,23 @@ demo:
 	@uv run officeit demo
 
 env:
-	@test ! -e .env || { echo ".env exists; move it away to generate a new one"; exit 1; }
-	@umask 077; sed -E "s/^(OFFICEIT_HOOK_TOKEN|OFFICEIT_PBX_PASSWORD|OFFICEIT_LEAD_TOKEN|N8N_ENCRYPTION_KEY)=$$/echo \1=\$$(openssl rand -hex 24)/e" .env.example > .env
-	@echo "Wrote .env with new secrets."
+	@./env.sh
 
 up:
 	docker compose build
 	$(STACK) up --detach --wait
+ifneq ($(DESK),)
+	$(OFFICEIT) desk bootstrap | $(STACK) exec -T glpi sh
+	$(OFFICEIT) desk apply
+endif
 	$(OFFICEIT) crm refresh
 	$(OFFICEIT) people apply
+
+desk:
+	@sed -i 's|^OFFICEIT_GLPI_URL=$$|OFFICEIT_GLPI_URL=http://127.0.0.1:8835|' .env
+	@$(MAKE) --no-print-directory up
+	$(OFFICEIT) desk laptops
+	@echo "GLPI is at http://127.0.0.1:8835"
 
 n8n: node
 	$(N8N) --entrypoint sh n8n -c '\
@@ -79,6 +91,11 @@ down:
 
 node:
 	cd n8n/nodes-nethunt && npm ci && npm run check
+
+test-desk:
+	@GLPI_TEST_URL="$$(sed -n 's/^OFFICEIT_GLPI_URL=//p' .env)" \
+		GLPI_TEST_PASSWORD="$$(sed -n 's/^OFFICEIT_GLPI_PASSWORD=//p' .env)" \
+		uv run pytest tests/contract/test_glpi.py
 
 live:
 	uv run pytest -m live tests/contract

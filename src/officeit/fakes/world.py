@@ -8,14 +8,18 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import uvicorn
-from fastapi import APIRouter, FastAPI
+from fastapi import FastAPI
 
+from officeit.core.access import DESK_PROFILES
 from officeit.core.company import Company
 from officeit.core.company import Folder as FolderSpec
+from officeit.fakes.agents import LAPTOPS
 from officeit.fakes.finmap import FakeFinmap
+from officeit.fakes.glpi import FakeGlpi
 from officeit.fakes.google import FakeGoogle
-from officeit.fakes.hooks import Hook, JsonBody, silent
+from officeit.fakes.hooks import Hook, silent
 from officeit.fakes.nethunt import FakeNetHunt
+from officeit.fakes.telegram import FakeTelegram
 
 EMAIL = "integration@autolan.example"
 NETHUNT_KEY = "fake-nethunt-key"
@@ -23,6 +27,8 @@ FINMAP_KEY = "fake-finmap-key"
 GOOGLE_TOKEN = "fake-google-token"  # noqa: S105 - opens nothing but the stand-in
 TELEGRAM_TOKEN = "123456:fake"  # noqa: S105
 TELEGRAM_CHAT = "-100200300"
+GLPI_LOGIN = "officeit"
+GLPI_PASSWORD = "fake-glpi-password"  # noqa: S105
 
 # The fields whose change makes NetHunt's workflows call the integration (see nethunt.yaml).
 _WATCHED = {"deals": ("stage", "amount", "due_on", "invoice"), "contacts": ("phone", "manager")}
@@ -74,7 +80,8 @@ class World:
         self.nethunt = FakeNetHunt(EMAIL, NETHUNT_KEY, now, hook)
         self.finmap = FakeFinmap(FINMAP_KEY, now, hook)
         self.google = FakeGoogle(GOOGLE_TOKEN, company.access.domain, now)
-        self.messages: list[str] = []  # what Telegram was asked to send
+        self.glpi = FakeGlpi(GLPI_LOGIN, GLPI_PASSWORD, now, company.telephony.schedule)
+        self.telegram = FakeTelegram(TELEGRAM_TOKEN, TELEGRAM_CHAT, company, now)
         self.nethunt.set_up(company.crm, _WATCHED)
         finance = company.finance
         self.finmap.set_up(
@@ -89,16 +96,21 @@ class World:
         app.include_router(self.nethunt.router(), prefix="/nethunt")
         app.include_router(self.finmap.router(), prefix="/finmap")
         app.include_router(self.google.router(), prefix="/google")
-        telegram = APIRouter()
-        telegram.add_api_route(f"/bot{TELEGRAM_TOKEN}/sendMessage", self._send, methods=["POST"])
-        app.include_router(telegram, prefix="/telegram")
+        app.include_router(self.glpi.router(), prefix="/glpi")
+        app.include_router(self.telegram.router(), prefix="/telegram")
         app.add_api_route("/health", lambda: {"ok": True}, methods=["GET"])
         return app
+
+    @property
+    def messages(self) -> list[str]:
+        """What the administrator's chat was told."""
+        return self.telegram.admin
 
     def populate(self) -> None:
         """The state on the morning of the demo, with the usual loose ends."""
         self._hire_everyone_but_the_newcomer()
         self._fill_the_crm()
+        self._hand_out_laptops()
 
     def _hire_everyone_but_the_newcomer(self) -> None:
         company, today = self.company, self.now().date()
@@ -110,11 +122,21 @@ class World:
             self.google.add(
                 person.login, person.name, role.org_unit, groups, isAdmin=role.google_admin
             )
+            first, _, last = person.name.partition(" ")
+            profile = DESK_PROFILES[role.glpi] if role.glpi else "Self-Service"
+            self.glpi.add_user(
+                person.login, profile, firstname=first, realname=last, mobile=person.mobile
+            )
         self.google.add("emergency.admin", "Аварійний Доступ", "/ІТ", (), isAdmin=True,
                         lastLoginTime="1970-01-01T00:00:00.000Z")  # fmt: skip
         # An account nobody remembers, and a colleague who never turned on two-step sign-in.
         self.google.add("scanner", "Сканер Офіс", "/ІТ", ("all",))
         self.google.user("roman.polishchuk")["isEnrolledIn2Sv"] = False
+
+    def _hand_out_laptops(self) -> None:
+        for laptop in LAPTOPS:
+            self.glpi.take_inventory(laptop.inventory())
+        self.glpi.add("Peripheral", name="HS-07", users_id=self.glpi.user("dmytro.lysenko"))
 
     def _fill_the_crm(self) -> None:
         email = self.company.access.email
@@ -151,12 +173,6 @@ class World:
         folder: FolderSpec = self.company.crm.folders[key]
         fields = {folder.fields[name].name: value for name, value in values.items()}
         return self.nethunt.add(folder.name, fields)
-
-    def _send(self, body: JsonBody) -> dict[str, Any]:
-        if body.get("chat_id") != TELEGRAM_CHAT:
-            return {"ok": False, "description": "Bad Request: chat not found"}
-        self.messages.append(body["text"])
-        return {"ok": True, "result": {"message_id": len(self.messages)}}
 
 
 @contextmanager

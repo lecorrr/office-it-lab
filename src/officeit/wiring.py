@@ -3,7 +3,7 @@
 import logging
 import time
 from collections.abc import Callable, Generator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from functools import cached_property
 from zoneinfo import ZoneInfo
 
@@ -11,17 +11,29 @@ import httpx
 
 from officeit.adapters.asterisk import Pbx, Spool, asterisk_api
 from officeit.adapters.finmap import Finmap, finmap_api
+from officeit.adapters.glpi import Glpi, glpi_api
 from officeit.adapters.google import Directory, ServiceAccount, google_api
 from officeit.adapters.http import Api
 from officeit.adapters.nethunt import NetHunt, nethunt_api
-from officeit.adapters.telegram import LogNotifier, Notifier, Telegram, telegram_api
+from officeit.adapters.telegram import (
+    LISTEN_S,
+    Bot,
+    LogNotifier,
+    Notifier,
+    Telegram,
+    files_url,
+    telegram_api,
+)
 from officeit.company import fingerprint, load_company
 from officeit.core.company import Company
-from officeit.errors import BudgetError, ConfigError
+from officeit.errors import BudgetError, ConfigError, RemoteError
 from officeit.pbx import PbxOptions, Trunk
-from officeit.services import calls, money
+from officeit.services import calls, desk, money
 from officeit.services.calls import CallService
+from officeit.services.computers import ComputerService
 from officeit.services.crm import CrmService
+from officeit.services.desk import DeskService
+from officeit.services.desk_setup import DeskSetup
 from officeit.services.money import MoneyService
 from officeit.services.people import PeopleService
 from officeit.services.status import Status, read_status
@@ -41,8 +53,15 @@ _BUILT_FROM_COMPANY = (
     "people",
     "calls",
     "money",
+    "glpi",
+    "desk",
+    "desk_setup",
+    "computers",
     "worker",
 )
+# GLPI is ours and has no request limit, but there is no need to ask it every second either.
+_DESK_EVERY = timedelta(seconds=15)
+_DESK_DOWN_FOR = timedelta(minutes=10)
 
 log = logging.getLogger(__name__)
 
@@ -104,6 +123,8 @@ class Office:
         self.now = now
         self._sleep = sleep
         self._apis: list[Api] = []
+        self._desk_synced_at: datetime | None = None
+        self._desk_down_since: datetime | None = None
 
     def close(self) -> None:
         for api in self._apis:
@@ -198,9 +219,56 @@ class Office:
         settings = self.settings
         if not settings.telegram_chat_id:
             return LogNotifier()
-        token = settings.secret("telegram_bot_token")
-        api = self._keep(telegram_api(token, settings.telegram_url))
-        return Telegram(api, settings.telegram_chat_id)
+        return Telegram(self._telegram_api, settings.telegram_chat_id)
+
+    @cached_property
+    def _telegram_api(self) -> Api:
+        token = self.settings.secret("telegram_bot_token")
+        return self._keep(telegram_api(token, self.settings.telegram_url))
+
+    @cached_property
+    def bot(self) -> Bot | None:
+        """What employees write to. Without a token they are served by phone and in GLPI only."""
+        token = self.settings.telegram_bot_token.get_secret_value()
+        if not token:
+            return None
+        return Bot(self._telegram_api, files_url(token, self.settings.telegram_url))
+
+    @cached_property
+    def glpi(self) -> Glpi | None:
+        if not self.settings.glpi_url:
+            return None
+        return Glpi(self._glpi_api, self.zone, self.settings.glpi_login)
+
+    @cached_property
+    def _glpi_api(self) -> Api:
+        settings = self.settings
+        password = settings.secret("glpi_password")
+        return self._keep(glpi_api(settings.glpi_url, settings.glpi_login, password))
+
+    @property
+    def _the_glpi(self) -> Glpi:
+        if self.glpi is None:
+            raise ConfigError("there is no help desk: OFFICEIT_GLPI_URL is not set")
+        return self.glpi
+
+    @cached_property
+    def desk(self) -> DeskService:
+        return DeskService(
+            self.company, self.store, self._the_glpi, self.bot, self.notifier, now=self.now
+        )
+
+    @cached_property
+    def desk_setup(self) -> DeskSetup:
+        return DeskSetup(self.company, self._the_glpi)
+
+    def check_desk(self) -> None:
+        """Refuse to set up a GLPI that lives in another time zone."""
+        self._the_glpi.check_clock(self.now())
+
+    @cached_property
+    def computers(self) -> ComputerService:
+        return ComputerService(self.company, self.store, self._the_glpi, now=self.now)
 
     @cached_property
     def crm(self) -> CrmService:
@@ -214,6 +282,7 @@ class Office:
             self.directory,
             self.pbx,
             self.crm,
+            self.glpi,
             now=self.now,
             sleep=self._sleep,
         )
@@ -256,6 +325,10 @@ class Office:
             DailyTask("резервна копія", self.back_up),
             DailyTask("старі записи розмов", self._purge_recordings),
         ]
+        if self.glpi is not None:
+            handlers[desk.MESSAGE_JOB] = self.desk.take
+            handlers[desk.TELL_JOB] = self.desk.tell
+            daily.append(DailyTask("огляд комп'ютерів", self.computers.ask_about_problems))
         return Worker(self.store, handlers, daily, self.notifier, now=self.now, zone=self.zone)
 
     def work_once(self) -> None:
@@ -265,6 +338,36 @@ class Office:
         self.worker.run_due()
         self.calls.alert_overdue(self.now())
         self.worker.run_daily()
+        self._sync_desk()
+
+    @property
+    def listens(self) -> bool:
+        return self.glpi is not None and self.bot is not None
+
+    def listen_once(self) -> int:
+        """Wait for people to write to the bot, for as long as Telegram holds the line."""
+        return self.desk.listen(LISTEN_S)
+
+    def _sync_desk(self) -> None:
+        now = self.now()
+        last = self._desk_synced_at
+        if self.glpi is None or (last is not None and now - last < _DESK_EVERY):
+            return
+        self._desk_synced_at = now
+        try:
+            self.computers.settle_handovers()
+            self.desk.sync()
+        except RemoteError as error:
+            # The rest of the office works without GLPI, and what people write waits in the queue.
+            log.warning("the help desk was not updated: %s", error)
+            down_since = self._desk_down_since = self._desk_down_since or now
+            if now - down_since >= _DESK_DOWN_FOR and self.store.notices.first_time(
+                f"glpi down {down_since.isoformat()}", now
+            ):
+                since = f"{down_since.astimezone(self.zone):%H:%M}"
+                self.notifier.send(f"Служба підтримки не оновлюється з {since}: {error}")
+        else:
+            self._desk_down_since = None
 
     def _contact_changed(self, job: Job) -> None:
         self.crm.refresh_record("contacts", job.key)

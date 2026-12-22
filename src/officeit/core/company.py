@@ -7,19 +7,13 @@ from itertools import combinations
 from typing import Annotated, Literal, Self
 from zoneinfo import ZoneInfo
 
-from pydantic import (
-    AfterValidator,
-    BaseModel,
-    ConfigDict,
-    Field,
-    StringConstraints,
-    field_validator,
-    model_validator,
-)
+from pydantic import AfterValidator, Field, StringConstraints, field_validator, model_validator
 
+from officeit.core.computers import Workstations
 from officeit.core.hours import Schedule
+from officeit.core.model import E164, Login, Model, Slug
+from officeit.core.support import Article, Support
 
-Login = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)?$")]
 # Fire, police, ambulance, gas, and the common European number. Every phone can call them.
 EMERGENCY_NUMBERS = ("101", "102", "103", "104", "112")
 
@@ -33,8 +27,6 @@ def _not_an_emergency_number(extension: str) -> str:
 Extension = Annotated[
     str, StringConstraints(pattern=r"^[1-9]\d{2}$"), AfterValidator(_not_an_emergency_number)
 ]
-Slug = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
-E164 = Annotated[str, StringConstraints(pattern=r"^\+[1-9]\d{7,14}$")]
 Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 FieldType = Literal[
     "text", "number", "date", "phone", "email", "select", "user", "link", "checkbox"
@@ -50,10 +42,6 @@ CRM_FIELDS_IN_USE: Mapping[str, tuple[str, ...]] = {
 }  # fmt: skip
 
 
-class Model(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-
 class Person(Model):
     login: Login
     name: str
@@ -62,6 +50,7 @@ class Person(Model):
     end: date | None = None
     manager: Login | None = None
     extension: Extension | None = None
+    mobile: E164 | None = None  # how the help desk bot recognises them in Telegram
 
     def works_on(self, day: date) -> bool:
         return self.start <= day and (self.end is None or day <= self.end)
@@ -84,6 +73,7 @@ class Role(Model):
     finmap: str | None = None
     phone: PhoneRights | None = None
     google_admin: bool = False
+    glpi: Literal["Технік", "Адміністратор"] | None = None  # the others only write to the desk
 
 
 class Access(Model):
@@ -215,6 +205,9 @@ class Company(Model):
     telephony: Telephony
     finance: Finance
     crm: Crm
+    support: Support
+    articles: dict[Slug, Article]
+    workstations: Workstations
 
     @model_validator(mode="after")
     def _files_agree(self) -> Self:
@@ -223,6 +216,7 @@ class Company(Model):
             *self._phone_problems(),
             *self._crm_problems(),
             *self._finance_problems(),
+            *self.support.problems(self.articles),
         ]
         if problems:
             raise ValueError("; ".join(problems))
@@ -233,6 +227,9 @@ class Company(Model):
 
     def role_of(self, person: Person) -> Role:
         return self.access.roles[person.role]
+
+    def with_mobile(self, mobile: str, day: date) -> Person | None:
+        return next((p for p in self.staff_on(day) if p.mobile == mobile), None)
 
     def staff_on(self, day: date) -> tuple[Person, ...]:
         return tuple(person for person in self.people if person.works_on(day))
@@ -269,8 +266,12 @@ class Company(Model):
             if needs != (person.extension is not None):
                 yield f"{person.login} {'needs an' if needs else 'must not have an'} extension"
         for one, other in combinations(self.people, 2):
-            if one.extension and one.extension == other.extension and one.overlaps(other):
+            if not one.overlaps(other):
+                continue
+            if one.extension and one.extension == other.extension:
                 yield f"{one.login} and {other.login} share extension {one.extension}"
+            if one.mobile and one.mobile == other.mobile:
+                yield f"{one.login} and {other.login} share the mobile {one.mobile}"
 
     def _crm_problems(self) -> Iterator[str]:
         for folder, keys in CRM_FIELDS_IN_USE.items():

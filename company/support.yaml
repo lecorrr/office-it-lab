@@ -1,0 +1,59 @@
+# The help desk. `officeit desk apply` puts the topics, deadlines and articles into GLPI, with the
+# working hours and holidays from telephony.yaml.
+
+# Deadlines are in working time: a request from Friday evening is answered on Monday morning.
+levels:
+  urgent: {name: Терміново, answer_min: 15, solve_min: 120, urgency: 5}
+  normal: {name: Звичайно, answer_min: 60, solve_min: 480, urgency: 3}
+  planned: {name: Планово, answer_min: 240, solve_min: 1620, urgency: 2}
+
+# What people write about. `words` are beginnings of words: "дзвін" finds "дзвінок" and "дзвінки".
+# The topic with the most of them wins, and of equal ones the first.
+topics:
+  security:
+    name: Безпека
+    level: urgent
+    words: [вірус, підозріл, шахра, фішинг, злама, вкра, загуби, загубл]
+    article: suspicious-letter
+  telephony:
+    name: Телефонія
+    level: urgent
+    words: [телефон, дзвін, дзвон, додзвон, передзвон, зателефон, гарнітур, навушник, мікрофон, звук, не чу, microsip]
+    article: no-sound
+  nethunt:
+    name: NetHunt
+    level: normal
+    words: [nethunt, нетхант, crm, срм, угод, клієнтськ, картк]
+    article: nethunt-missing
+  access:
+    name: Доступи та паролі
+    level: normal
+    words: [парол, доступ, логін, увійти, вхід, двоетапн, google, gmail, гугл, пошт]
+    article: sign-in
+  internet:
+    name: Інтернет
+    level: urgent
+    words: [інтернет, wi-fi, wifi, вайфай, мереж, vpn]
+    article: no-internet
+  printing:
+    name: Друк і сканування
+    level: normal
+    words: [принтер, друку, скан, картридж]
+    article: printer
+  equipment:
+    name: Нове обладнання
+    level: planned
+    words: [замов, купи, видат, потрібна нова, потрібен новий, потрібне нове]
+  computer:
+    name: Комп'ютер
+    level: normal
+    words: [комп'ютер, ноутбук, повільн, зависа, гальму, вмика, оновлен, монітор, миш, клавіатур, windows]
+    article: slow-computer
+  other: {name: Інше, level: normal}
+  own: {name: Завдання ІТ, level: planned}
+
+default_topic: other
+# Where the integration puts what only a person can do, such as opening access by hand.
+own_topic: own
+# A solved ticket that nobody objects to is closed after this many days.
+close_after_days: 3

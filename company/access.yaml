@@ -67,3 +67,4 @@ roles:
     finmap: Адміністратор
     phone: {outside: true}
     google_admin: true
+    glpi: Адміністратор

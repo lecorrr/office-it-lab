@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -6,7 +6,9 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import SecretStr
+from typer.testing import CliRunner, Result
 
+from officeit import cli
 from officeit.core.calls import Call, Direction
 from officeit.core.company import Company
 from officeit.fakes.hooks import http_hook
@@ -24,6 +26,7 @@ from officeit.fakes.world import (
 from officeit.settings import Settings
 from officeit.web.app import create_app
 from officeit.wiring import Office
+from tests.conftest import ROOT
 
 KYIV = ZoneInfo("Europe/Kyiv")
 HOOK_TOKEN = "test-hook-token"
@@ -106,6 +109,21 @@ class Lab:
         crm = self.office.company.crm
         named = {crm.field("deals", key): value for key, value in values.items()}
         self.world.nethunt.edit(self.record_id("deals", title), named)
+
+
+type Run = Callable[..., Result]
+
+
+def commands(settings: Settings, clock: Clock, monkeypatch: pytest.MonkeyPatch) -> Run:
+    """Runs `officeit` with these settings and this clock."""
+    monkeypatch.setattr(settings, "company_dir", ROOT / "company")
+    monkeypatch.setattr(cli, "load_settings", lambda: settings)
+    monkeypatch.setattr(cli, "Office", lambda settings: Office(settings, now=clock))
+
+    def invoke(*arguments: str) -> Result:
+        return CliRunner().invoke(cli.app, arguments)
+
+    return invoke
 
 
 @pytest.fixture

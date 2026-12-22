@@ -8,10 +8,12 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from officeit.adapters.asterisk import Pbx
+from officeit.adapters.glpi import Glpi
 from officeit.adapters.google import Directory
 from officeit.core.access import (
     Action,
     Actual,
+    DeskUser,
     Finding,
     Step,
     check_guards,
@@ -21,6 +23,7 @@ from officeit.core.access import (
 from officeit.core.company import Company, Folder
 from officeit.core.records import Record, text, texts
 from officeit.errors import NotFoundError
+from officeit.services.computers import HANDOVER_TASKS
 from officeit.services.crm import CrmService
 from officeit.store import Store
 
@@ -45,6 +48,7 @@ class PeopleService:
         directory: Directory,
         pbx: Pbx,
         crm: CrmService,
+        glpi: Glpi | None,
         *,
         now: Callable[[], datetime],
         sleep: Callable[[float], None] = time.sleep,
@@ -54,6 +58,7 @@ class PeopleService:
         self._directory = directory
         self._pbx = pbx
         self._crm = crm
+        self._glpi = glpi
         self._now = now
         self._sleep = sleep
 
@@ -103,10 +108,28 @@ class PeopleService:
             case Action.HAND_OVER:
                 self._hand_over(step.login, step.target)
             case Action.GRANT | Action.REVOKE:
-                name = self._company.person(step.login).name
-                self._store.access.ask(step, f"{name}: {step}", self._now())
+                self._store.access.ask(step, self._title(step), self._now())
+            case _:
+                self._carry_out_in_glpi(step)
+
+    def _carry_out_in_glpi(self, step: Step) -> None:
+        if self._glpi is None:
+            raise AssertionError(f"{step.action} needs GLPI")
+        match step.action:
+            case Action.ADD_TO_DESK:
+                person = self._company.person(step.login)
+                self._glpi.put_user(person.login, person.name, person.mobile or "")
+            case Action.REMOVE_FROM_DESK:
+                self._glpi.switch_off(step.login)
+                self._store.desk.unlink(step.login)
+            case Action.COLLECT | Action.PREPARE:
+                key = f"{HANDOVER_TASKS[step.action]}{step.login}"
+                self._store.access.add_task(key, self._title(step), self._now())
             case _:
                 raise AssertionError(f"{step.action} is not handled")
+
+    def _title(self, step: Step) -> str:
+        return f"{self._company.person(step.login).name}: {step}"
 
     def _join(self, step: Step, *, is_new: bool) -> None:
         for pause in (*_NEW_ACCOUNT_PAUSES_S, None):
@@ -141,7 +164,16 @@ class PeopleService:
             extensions=self._pbx.extensions(),
             grants=self._store.access.grants(),
             clients=clients,
+            desk=self._desk_users(),
+            equipment=self._glpi.equipment() if self._glpi else {},
         )
+
+    def _desk_users(self) -> dict[str, DeskUser] | None:
+        if self._glpi is None:
+            return None
+        users = self._glpi.users()
+        users.pop(self._glpi.service_login, None)
+        return users
 
     def _owned_by(self, logins: Iterable[str]) -> list[tuple[str, Record]]:
         """Records that belong to these people. Closed deals stay with whoever closed them."""

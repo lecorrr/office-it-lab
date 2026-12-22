@@ -1,14 +1,14 @@
 # Everyone who works at Autolan. A person's access follows from their role (access.yaml).
 # `end` is the last working day; keep the person here after it, so their access is closed.
-- {login: ihor.bondarenko, name: Ігор Бондаренко, role: director, start: 2021-04-05, extension: "110"}
-- {login: olena.kovalchuk, name: Олена Ковальчук, role: sales_lead, manager: ihor.bondarenko, start: 2021-09-01, extension: "201"}
-- {login: taras.melnyk, name: Тарас Мельник, role: sales_manager, manager: olena.kovalchuk, start: 2023-02-13, extension: "202"}
-- {login: iryna.savchuk, name: Ірина Савчук, role: sales_manager, manager: olena.kovalchuk, start: 2024-06-03, extension: "203"}
-- {login: dmytro.lysenko, name: Дмитро Лисенко, role: sales_manager, manager: olena.kovalchuk, start: 2024-11-18, end: 2026-12-18, extension: "204"}
-- {login: maksym.rudenko, name: Максим Руденко, role: sales_manager, manager: olena.kovalchuk, start: 2026-12-21, extension: "205"}
-- {login: nadiia.tkach, name: Надія Ткач, role: logistics_lead, manager: ihor.bondarenko, start: 2022-01-17, extension: "301"}
-- {login: pavlo.hrytsenko, name: Павло Гриценко, role: logistics_manager, manager: nadiia.tkach, start: 2023-08-07, extension: "302"}
-- {login: sofiia.marchenko, name: Софія Марченко, role: logistics_manager, manager: nadiia.tkach, start: 2025-03-10, extension: "303"}
-- {login: larysa.shevchuk, name: Лариса Шевчук, role: accountant, manager: ihor.bondarenko, start: 2021-04-05, extension: "401"}
-- {login: roman.polishchuk, name: Роман Поліщук, role: marketer, manager: olena.kovalchuk, start: 2025-09-01}
-- {login: andrii.kravets, name: Андрій Кравець, role: it_admin, manager: ihor.bondarenko, start: 2024-01-15, extension: "601"}
+- {login: ihor.bondarenko, name: Ігор Бондаренко, role: director, start: 2021-04-05, extension: "110", mobile: "+380670002110"}
+- {login: olena.kovalchuk, name: Олена Ковальчук, role: sales_lead, manager: ihor.bondarenko, start: 2021-09-01, extension: "201", mobile: "+380670002201"}
+- {login: taras.melnyk, name: Тарас Мельник, role: sales_manager, manager: olena.kovalchuk, start: 2023-02-13, extension: "202", mobile: "+380670002202"}
+- {login: iryna.savchuk, name: Ірина Савчук, role: sales_manager, manager: olena.kovalchuk, start: 2024-06-03, extension: "203", mobile: "+380670002203"}
+- {login: dmytro.lysenko, name: Дмитро Лисенко, role: sales_manager, manager: olena.kovalchuk, start: 2024-11-18, end: 2026-12-18, extension: "204", mobile: "+380670002204"}
+- {login: maksym.rudenko, name: Максим Руденко, role: sales_manager, manager: olena.kovalchuk, start: 2026-12-21, extension: "205", mobile: "+380670002205"}
+- {login: nadiia.tkach, name: Надія Ткач, role: logistics_lead, manager: ihor.bondarenko, start: 2022-01-17, extension: "301", mobile: "+380670002301"}
+- {login: pavlo.hrytsenko, name: Павло Гриценко, role: logistics_manager, manager: nadiia.tkach, start: 2023-08-07, extension: "302", mobile: "+380670002302"}
+- {login: sofiia.marchenko, name: Софія Марченко, role: logistics_manager, manager: nadiia.tkach, start: 2025-03-10, extension: "303", mobile: "+380670002303"}
+- {login: larysa.shevchuk, name: Лариса Шевчук, role: accountant, manager: ihor.bondarenko, start: 2021-04-05, extension: "401", mobile: "+380670002401"}
+- {login: roman.polishchuk, name: Роман Поліщук, role: marketer, manager: olena.kovalchuk, start: 2025-09-01, mobile: "+380670002501"}
+- {login: andrii.kravets, name: Андрій Кравець, role: it_admin, manager: ihor.bondarenko, start: 2024-01-15, extension: "601", mobile: "+380670002601"}

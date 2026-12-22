@@ -55,6 +55,15 @@ class AccessStore:
         rows = self._db.rows("SELECT * FROM tasks WHERE done_at IS NULL ORDER BY id")
         return [Task(row["id"], row["title"], moment(row["created_at"])) for row in rows]
 
+    def open_keys(self, prefix: str) -> list[str]:
+        """Keys of the open tasks that begin like this."""
+        rows = self._db.rows(
+            "SELECT key FROM tasks WHERE done_at IS NULL AND substr(key, 1, length(:prefix)) ="
+            " :prefix ORDER BY id",
+            prefix=prefix,
+        )
+        return [row["key"] for row in rows]
+
     def close_task(self, task_id: int, actor: str, now: datetime) -> Task:
         with self._db.transaction():
             row = self._db.row("SELECT * FROM tasks WHERE id = :id AND done_at IS NULL", id=task_id)
