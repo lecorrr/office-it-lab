@@ -100,19 +100,25 @@ class FakeTelegram:
 
     def router(self) -> APIRouter:
         bot = APIRouter()
-        for method, endpoint in {
+        methods: dict[str, Callable[..., Item]] = {
+            "getMe": self._get_me,
             "getUpdates": self._get_updates,
             "sendMessage": self._send,
             "answerCallbackQuery": self._answer,
             "editMessageReplyMarkup": self._edit_markup,
             "getFile": self._get_file,
-        }.items():
+        }
+        for method, endpoint in methods.items():
             bot.add_api_route(f"/bot{self._token}/{method}", endpoint, methods=["POST"])
         bot.add_api_route(f"/file/bot{self._token}/{{path}}", self._file, methods=["GET"])
         # For `officeit desk write` and `officeit desk chat`: not part of Telegram.
         bot.add_api_route("/people/{login}", self._person_writes, methods=["POST"])
         bot.add_api_route("/people/{login}", self._conversation, methods=["GET"])
         return bot
+
+    def _get_me(self) -> Item:
+        self._up()
+        return {"ok": True, "result": {"id": 1, "is_bot": True, "username": "autolan_it_bot"}}
 
     def _get_updates(self, body: JsonBody) -> Item:
         self._up()

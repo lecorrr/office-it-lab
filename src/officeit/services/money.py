@@ -27,7 +27,6 @@ from officeit.store import AppliedPayment, Plan, Store
 
 log = logging.getLogger(__name__)
 
-DEAL_JOB = "deal"
 PAYMENT_JOB = "payment"
 # How far back the daily check looks for payments whose webhook never arrived.
 _RECONCILE_DAYS = 45
@@ -56,6 +55,18 @@ class MoneyService:
         self._notifier = notifier
         self._now = now
         self._zone = ZoneInfo(company.crm.time_zone)
+
+    def set_up(self) -> list[str]:
+        """Create the income categories that Finmap lacks. Returns their names."""
+        there = self._finmap.income_categories()
+        needed = dict.fromkeys((self._finance.default_category, *self._finance.categories.values()))
+        missing = [label for label in needed if label not in there]
+        for label in missing:
+            self._finmap.create_income_category(label)
+        return missing
+
+    def has_account(self) -> bool:
+        return self._finance.account in self._finmap.accounts()
 
     def deal_changed(self, record_id: str) -> None:
         """Read the deal again and bring its planned income in Finmap up to date."""
@@ -176,9 +187,11 @@ class MoneyService:
         if self._store.notices.first_time(prefix + ", ".join(names), self._now()):
             fields = ", ".join(f"«{name}»" for name in names)
             self._nethunt.comment(
-                deal.id, f"Рахунок виставлено, але для обліку оплати бракує: {fields}. Заповніть, "
-                "будь ласка."
-            )  # fmt: skip
+                self._company.crm.folders["deals"].name,
+                deal.id,
+                f"Рахунок виставлено, але для обліку оплати бракує: {fields}. Заповніть, "
+                "будь ласка.",
+            )
 
     def _apply(self, payment: Payment) -> bool:
         """Count the payment towards its deal. False when a person has to say which one."""

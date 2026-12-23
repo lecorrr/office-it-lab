@@ -45,6 +45,7 @@ class CallService:
         self._public_url = public_url.rstrip("/")
         self._link_secret = link_secret.encode()
         self._schedule = company.telephony.schedule
+        self._folder = company.crm.folders["contacts"].name
 
     def route(self, number: str, today: date) -> str:
         """Who a known client should talk to, as "202:sales". Empty for everybody else."""
@@ -101,10 +102,10 @@ class CallService:
             if call.direction is Direction.OUT:
                 return  # a call to a number that is not a client's is not the CRM's business
             contact = self._create_contact(call)
-        log_id = self._find_log(call) if job.attempts else None
+        log_id = self._find_log(contact, call) if job.attempts else None
         if log_id is None:
             log_id = self._nethunt.log_call(
-                contact.id, self._describe(call), call.started, call.talk_s
+                self._folder, contact.id, self._describe(call), call.started, call.talk_s
             )
         self._store.calls.set_logged(call, contact.id, log_id)
 
@@ -157,24 +158,23 @@ class CallService:
             crm.field("contacts", "manager"): self._company.access.email(manager),
             crm.field("contacts", "source"): _NEW_CLIENT_SOURCE,
         }
-        record = self._nethunt.create_record(crm.folders["contacts"].name, fields)
+        record = self._nethunt.create_record(self._folder, fields)
         self._crm.remember("contacts", record)
         return record
 
     def _find_created(self, call: Call) -> Record | None:
         """The contact that an earlier try may have created without us hearing back."""
-        crm = self._company.crm
-        phone = crm.field("contacts", "phone")
-        since = call.started - _LOOK_BACK
-        for record in self._nethunt.created_since(crm.folders["contacts"].name, since):
-            if call.client in {to_e164(value) for value in texts(record.fields.get(phone))}:
-                self._crm.remember("contacts", record)
-                return record
-        return None
+        phone = self._company.crm.field("contacts", "phone")
+        found = self._nethunt.find(self._folder, phone, str(call.client))
+        if not found:
+            return None
+        oldest = min(found, key=lambda record: record.id)  # as the local copy has it
+        self._crm.remember("contacts", oldest)
+        return oldest
 
-    def _find_log(self, call: Call) -> str | None:
-        folder = self._company.crm.folders["contacts"].name
-        for item in self._nethunt.call_logs_since(folder, call.started - _LOOK_BACK):
+    def _find_log(self, contact: Record, call: Call) -> str | None:
+        since = call.started - _LOOK_BACK
+        for item in self._nethunt.call_logs(self._folder, contact.id, since):
             if call.marker in item.text:
                 return item.id
         return None

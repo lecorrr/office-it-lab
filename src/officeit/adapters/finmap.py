@@ -35,6 +35,17 @@ class Finmap:
         self._zone = zone
         self._ids: dict[tuple[str, str], str] = {}
 
+    # What a company has to have there first. Accounts can be listed, but only a person makes them.
+
+    def accounts(self) -> list[str]:
+        return [item["label"] for item in self._api.get("/v2.2/accounts")]
+
+    def income_categories(self) -> list[str]:
+        return [item["label"] for item in self._api.get("/v2.2/categories/income")]
+
+    def create_income_category(self, label: str) -> None:
+        self._api.write("POST", "/v2.2/categories/income", {"label": label})
+
     # Money that was received is never changed or deleted here. The accountant may have confirmed
     # a plan a minute ago, with the webhook still on its way, so both methods look first and
     # return False when the income is no longer a plan.

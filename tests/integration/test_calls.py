@@ -18,7 +18,7 @@ def test_an_answered_call_is_on_the_clients_card(lab: Lab) -> None:
     (text,) = lab.world.nethunt.logs_of(lab.record_id("contacts", "Гнатюк Віктор"))
     assert text.startswith("Вхідний дзвінок, 3 хв 12 с. На зв'язку: Тарас Мельник (202). Запис: ")
     assert text.endswith("[pbx 1797900000.1]")
-    assert lab.world.nethunt.call_logs[0]["duration"] == 4  # NetHunt keeps whole minutes
+    assert lab.world.nethunt.call_logs[0]["duration"] == 192_000
 
 
 def test_a_new_number_becomes_a_contact_of_whoever_answered(lab: Lab) -> None:
@@ -74,6 +74,19 @@ def test_an_answer_lost_on_the_way_back_does_not_double_anything(lab: Lab, clien
     same = [r for r in lab.world.nethunt.records.values() if r.fields.get("Телефон") == client]
     assert len(same) == 1
     assert lab.office.store.jobs.waiting() == 0
+
+
+def test_the_contact_is_found_even_if_somebody_has_tidied_up_the_number(lab: Lab) -> None:
+    known = set(lab.world.nethunt.records)
+    lab.world.nethunt.lose_next_answer = True
+    lab.finish_call(STRANGER, talked_s=60, extension="202")
+    lab.work()
+    (contact_id,) = set(lab.world.nethunt.records) - known
+    lab.world.nethunt.fields_of(contact_id)["Телефон"] = "+380 (50) 111-22-33"
+    lab.clock.forward(minutes=20)
+    lab.work()
+    assert len(lab.world.nethunt.logs_of(contact_id)) == 1
+    assert set(lab.world.nethunt.records) - known == {contact_id}
 
 
 def test_a_missed_call_is_owed_a_callback_within_working_time(lab: Lab) -> None:

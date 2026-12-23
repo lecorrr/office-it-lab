@@ -18,7 +18,7 @@ from officeit.fakes.finmap import FakeFinmap
 from officeit.fakes.glpi import FakeGlpi
 from officeit.fakes.google import FakeGoogle
 from officeit.fakes.hooks import Hook, silent
-from officeit.fakes.nethunt import FakeNetHunt
+from officeit.fakes.nethunt import FakeNetHunt, Refusal, answer_refusal
 from officeit.fakes.telegram import FakeTelegram
 
 EMAIL = "integration@autolan.example"
@@ -96,6 +96,7 @@ class World:
 
     def app(self) -> FastAPI:
         app = FastAPI(title="Stand-ins", openapi_url=None)
+        app.add_exception_handler(Refusal, answer_refusal)
         app.include_router(self.nethunt.router(), prefix="/nethunt")
         app.include_router(self.finmap.router(), prefix="/finmap")
         app.include_router(self.google.router(), prefix="/google")

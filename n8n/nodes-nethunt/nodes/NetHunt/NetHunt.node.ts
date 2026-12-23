@@ -8,90 +8,81 @@ import type {
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
 import { properties } from './description';
-import { toFieldActions, toFields, type ChangeEntry, type FieldEntry } from './fields';
-import { getFields, getFolders, inPath, netHuntList, netHuntRequest } from './transport';
+import { findField, toFields, toWire, type Field, type FieldEntry } from './fields';
+import { BY_NAME, getFields, getFolders, inFolder, netHuntRequest, readFields } from './transport';
 
-type Operation = (this: IExecuteFunctions, item: number) => Promise<IDataObject | IDataObject[]>;
+/** One item's work. `fields` are read once for all the items of a folder. */
+type Task = {
+	item: number;
+	folderId: string;
+	recordId: string;
+	fields: () => Promise<Field[]>;
+};
+type Operation = (this: IExecuteFunctions, task: Task) => Promise<IDataObject | IDataObject[]>;
 
 const operations: Record<string, Operation> = {
-	async 'record:create'(item) {
-		const folderId = this.getNodeParameter('folderId', item) as string;
+	async 'record:create'({ item, folderId, fields }) {
 		const entries = this.getNodeParameter('fields.field', item, []) as FieldEntry[];
-		return await netHuntRequest.call(
-			this,
-			'POST',
-			`/actions/create-record/${inPath(folderId)}`,
-			{},
-			{
-				timeZone: this.getNodeParameter('timeZone', item) as string,
-				fields: toFields(entries),
-			},
-		);
+		const body = { fields: toFields(entries, await fields(), { isNew: true }) };
+		return await netHuntRequest.call(this, 'POST', inFolder(folderId, 'records'), BY_NAME, body);
 	},
-	async 'record:update'(item) {
-		const recordId = this.getNodeParameter('recordId', item) as string;
-		const entries = this.getNodeParameter('changes.change', item, []) as ChangeEntry[];
-		return await netHuntRequest.call(
-			this,
-			'POST',
-			`/actions/update-record/${inPath(recordId)}`,
-			{},
-			{
-				fieldActions: toFieldActions(entries),
-			},
-		);
+	async 'record:update'({ item, folderId, recordId, fields }) {
+		const entries = this.getNodeParameter('fields.field', item, []) as FieldEntry[];
+		const body = { fields: toFields(entries, await fields(), { isNew: false }) };
+		const path = inFolder(folderId, 'records', recordId);
+		return await netHuntRequest.call(this, 'PATCH', path, BY_NAME, body);
 	},
-	async 'record:get'(item) {
-		const folderId = this.getNodeParameter('folderId', item) as string;
-		const recordId = this.getNodeParameter('recordId', item) as string;
-		return await netHuntList.call(this, `/searches/find-record/${inPath(folderId)}`, { recordId });
+	async 'record:get'({ folderId, recordId }) {
+		const path = inFolder(folderId, 'records', recordId);
+		return await netHuntRequest.call(this, 'GET', path, BY_NAME);
 	},
-	async 'record:search'(item) {
-		const folderId = this.getNodeParameter('folderId', item) as string;
-		return await netHuntList.call(this, `/searches/find-record/${inPath(folderId)}`, {
-			query: this.getNodeParameter('query', item) as string,
-			// NetHunt returns a single record unless it is told how many to look for.
-			limit: this.getNodeParameter('limit', item) as number,
-		});
+	async 'record:find'({ item, folderId, fields }) {
+		const name = this.getNodeParameter('fieldName', item) as string;
+		const value = toWire(findField(await fields(), name), this.getNodeParameter('value', item));
+		const limit = this.getNodeParameter('limit', item) as number;
+		const path = inFolder(folderId, 'records', 'filter');
+		const body = { filter: { [name]: { _eq: value } } };
+		const { records } = await netHuntRequest.call(this, 'POST', path, { ...BY_NAME, limit }, body);
+		return records as IDataObject[];
 	},
-	async 'record:delete'(item) {
-		const recordId = this.getNodeParameter('recordId', item) as string;
-		await netHuntRequest.call(this, 'POST', `/actions/delete-record/${inPath(recordId)}`);
-		return { recordId, deleted: true };
-	},
-	async 'comment:create'(item) {
-		const recordId = this.getNodeParameter('recordId', item) as string;
+	async 'record:search'({ item, folderId }) {
 		const text = this.getNodeParameter('text', item) as string;
-		return await netHuntRequest.call(
-			this,
-			'POST',
-			`/actions/create-comment/${inPath(recordId)}`,
-			{},
-			{ text },
-		);
+		// Best matches first, and NetHunt gives no more than a hundred.
+		const limit = Math.min(this.getNodeParameter('limit', item) as number, 100);
+		const path = inFolder(folderId, 'records', 'search');
+		const { records } = await netHuntRequest.call(this, 'GET', path, { ...BY_NAME, text, limit });
+		return records as IDataObject[];
 	},
-	async 'callLog:create'(item) {
-		const recordId = this.getNodeParameter('recordId', item) as string;
+	async 'record:delete'({ folderId, recordId }) {
+		await netHuntRequest.call(this, 'DELETE', inFolder(folderId, 'records', recordId));
+		return { id: recordId, deleted: true };
+	},
+	async 'comment:create'({ item, folderId, recordId }) {
+		const text = this.getNodeParameter('text', item) as string;
+		const path = inFolder(folderId, 'records', recordId, 'timeline', 'comments');
+		return await netHuntRequest.call(this, 'POST', path, {}, { text });
+	},
+	async 'callLog:create'({ item, folderId, recordId }) {
 		const text = this.getNodeParameter('text', item) as string;
 		const { time, duration } = this.getNodeParameter('additionalFields', item, {});
+		const path = inFolder(folderId, 'records', recordId, 'timeline', 'calls');
 		return await netHuntRequest.call(
 			this,
 			'POST',
-			`/actions/create-call-log/${inPath(recordId)}`,
+			path,
 			{},
 			{
 				text,
 				...(time ? { time: new Date(time as string).toISOString() } : {}),
-				...(duration === undefined ? {} : { duration }),
+				...(duration === undefined ? {} : { duration: Math.round((duration as number) * 1000) }),
 			},
 		);
 	},
 	async 'folder:getAll'() {
-		return await netHuntList.call(this, '/triggers/readable-folder');
+		return await netHuntRequest.call(this, 'GET', '/folders');
 	},
-	async 'folder:getFields'(item) {
-		const folderId = this.getNodeParameter('folderId', item) as string;
-		return await netHuntList.call(this, `/triggers/folder-field/${inPath(folderId)}`);
+	async 'folder:getFields'({ fields }) {
+		return (await fields()) as unknown as IDataObject[];
 	},
 };
 
@@ -116,21 +107,24 @@ export class NetHunt implements INodeType {
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const results: INodeExecutionData[] = [];
+		const described = new Map<string, Promise<Field[]>>();
 		for (let item = 0; item < this.getInputData().length; item++) {
 			try {
 				const resource = this.getNodeParameter('resource', item) as string;
 				const operation = this.getNodeParameter('operation', item) as string;
 				const run = operations[`${resource}:${operation}`];
 				if (!run) {
-					throw new NodeOperationError(
-						this.getNode(),
-						`NetHunt has no ${operation} for ${resource}`,
-						{
-							itemIndex: item,
-						},
-					);
+					const text = `NetHunt has no ${operation} for ${resource}`;
+					throw new NodeOperationError(this.getNode(), text, { itemIndex: item });
 				}
-				const json = await run.call(this, item);
+				const folderId = this.getNodeParameter('folderId', item, '') as string;
+				const recordId = this.getNodeParameter('recordId', item, '') as string;
+				const fields = async () => {
+					const known = described.get(folderId) ?? readFields.call(this, folderId);
+					described.set(folderId, known);
+					return await known;
+				};
+				const json = await run.call(this, { item, folderId, recordId, fields });
 				results.push(
 					...this.helpers.constructExecutionMetaData(this.helpers.returnJsonArray(json), {
 						itemData: { item },

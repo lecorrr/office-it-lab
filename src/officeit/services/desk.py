@@ -71,13 +71,13 @@ class DeskService:
         """Queue what people have written. Returns how much of it there was."""
         if self._bot is None:
             return 0
-        after = int(self._store.desk.mark(_TELEGRAM_MARK) or 0)
+        after = int(self._store.marks.get(_TELEGRAM_MARK) or 0)
         messages, seen = self._bot.listen(after, wait_s)
         with self._store.db.transaction():
             for message in messages:
                 key = str(message.update_id)
                 self._store.jobs.add_once(MESSAGE_JOB, key, asdict(message), self._now())
-            self._store.desk.set_mark(_TELEGRAM_MARK, str(seen))
+            self._store.marks.set(_TELEGRAM_MARK, str(seen))
         return len(messages)
 
     def take(self, job: Job) -> None:
@@ -91,7 +91,7 @@ class DeskService:
         elif person is None:
             if message.file_id or not message.text.startswith("/"):
                 # Read once we know who wrote it.
-                self._store.desk.set_mark(_unread(message.chat_id), json.dumps(job.payload))
+                self._store.marks.set(_unread(message.chat_id), json.dumps(job.payload))
             self._bot.say(message.chat_id, replies.WHO_ARE_YOU, ask_number=True)
         elif message.button is not None:
             self._bot.pressed(message)
@@ -117,7 +117,7 @@ class DeskService:
             return
         self._store.desk.link(message.chat_id, person.login, self._now())
         bot.welcome(message.chat_id, replies.greeting(person))
-        unread = self._store.desk.take_mark(_unread(message.chat_id))
+        unread = self._store.marks.take(_unread(message.chat_id))
         if unread is not None:
             key = f"{message.update_id} unread"
             self._store.jobs.add_once(MESSAGE_JOB, key, json.loads(unread), self._now())
@@ -276,14 +276,14 @@ class DeskService:
             raise refused
 
     def _read_changes(self) -> None:
-        mark = self._store.desk.mark(_GLPI_MARK)
+        mark = self._store.marks.get(_GLPI_MARK)
         # What happened before the integration was switched on stays between those people.
         since = datetime.fromisoformat(mark) if mark else self._now()
         changed = self._glpi.changed_tickets(since - _OVERLAP)
         for ticket in reversed(changed):
             self._follow(ticket, since)
         latest = max((ticket.changed_at for ticket in changed), default=since)
-        self._store.desk.set_mark(_GLPI_MARK, max(latest, since).isoformat())
+        self._store.marks.set(_GLPI_MARK, max(latest, since).isoformat())
 
     def _follow(self, ticket: Ticket, since: datetime) -> None:
         known = self._store.desk.get(ticket.id)

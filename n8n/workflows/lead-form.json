@@ -83,9 +83,10 @@
       ],
       "parameters": {
         "resource": "record",
-        "operation": "search",
+        "operation": "find",
         "folderId": "aa5af4084f3746bb29a29fd6",
-        "query": "=Телефон:{{ $json.phone }}",
+        "fieldName": "Телефон",
+        "value": "={{ $json.phone }}",
         "limit": 1
       },
       "credentials": {
@@ -115,7 +116,7 @@
           "conditions": [
             {
               "id": "is-true",
-              "leftValue": "={{ Boolean($json.recordId) }}",
+              "leftValue": "={{ Boolean($json.id) }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -140,7 +141,8 @@
       "parameters": {
         "resource": "comment",
         "operation": "create",
-        "recordId": "={{ $json.recordId }}",
+        "folderId": "aa5af4084f3746bb29a29fd6",
+        "recordId": "={{ $json.id }}",
         "text": "={{ 'Заявка з сайту: ' + ($('Check the lead').item.json.message || 'без повідомлення') }}"
       },
       "credentials": {
@@ -180,7 +182,6 @@
         "resource": "record",
         "operation": "create",
         "folderId": "aa5af4084f3746bb29a29fd6",
-        "timeZone": "Europe/Kyiv",
         "fields": {
           "field": [
             {
@@ -221,7 +222,8 @@
       "parameters": {
         "resource": "comment",
         "operation": "create",
-        "recordId": "={{ $json.recordId }}",
+        "folderId": "aa5af4084f3746bb29a29fd6",
+        "recordId": "={{ $json.id }}",
         "text": "={{ 'Заявка з сайту: ' + ($('Check the lead').item.json.message || 'без повідомлення') }}"
       },
       "credentials": {

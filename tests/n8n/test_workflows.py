@@ -22,7 +22,6 @@ from typer.testing import CliRunner
 from officeit import cli
 from officeit.core.company import Company
 from officeit.fakes.world import (
-    EMAIL,
     FINMAP_KEY,
     NETHUNT_KEY,
     TELEGRAM_CHAT,
@@ -132,7 +131,6 @@ def _integration(company: Company, folder: Path, fakes_url: str) -> Iterator[str
         _env_file=None,
         data_dir=folder / "data",
         hook_token=SecretStr(HOOK_TOKEN),
-        nethunt_email=EMAIL,
         nethunt_api_key=SecretStr(NETHUNT_KEY),
         nethunt_url=f"{fakes_url}/nethunt",
         finmap_api_key=SecretStr(FINMAP_KEY),
@@ -171,7 +169,6 @@ def _install_node(folder: Path) -> None:
 def _credentials(nethunt_url: str) -> str:
     """What `officeit n8n-credentials` prints, as `make n8n` imports it."""
     environment = {
-        "OFFICEIT_NETHUNT_EMAIL": EMAIL,
         "OFFICEIT_NETHUNT_API_KEY": NETHUNT_KEY,
         "OFFICEIT_NETHUNT_URL": nethunt_url,
         "OFFICEIT_LEAD_TOKEN": LEAD_TOKEN,

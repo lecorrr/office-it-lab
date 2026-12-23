@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from officeit.adapters.providers import PROVIDERS, read_call
 from officeit.errors import RejectedError
-from officeit.services.money import DEAL_JOB, PAYMENT_JOB
+from officeit.services.money import PAYMENT_JOB
 from officeit.services.status import describe
 from officeit.wiring import Office
 
@@ -19,7 +19,6 @@ log = logging.getLogger(__name__)
 
 _MAX_BODY = 64 * 1024
 _JSON: TypeAdapter[Any] = TypeAdapter(Any)
-_JOBS = {"contacts": "contact", "deals": DEAL_JOB}
 
 type RemoteId = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[\w-]+$")]
 
@@ -85,7 +84,7 @@ token_routes = APIRouter(dependencies=[Depends(_check_token)])
 def nethunt_hook(body: SmallJson, office: CurrentOffice) -> None:
     """The body is a hint: the record is read again from NetHunt before anything is done."""
     event = _parse(RecordChanged, body)
-    office.store.jobs.add_again(_JOBS[event.folder], event.recordId, {}, office.now())
+    office.crm.record_changed(event.folder, event.recordId, office.now())
 
 
 @token_routes.post("/hooks/finmap/{token}", status_code=202)

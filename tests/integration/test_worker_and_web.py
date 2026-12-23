@@ -21,11 +21,11 @@ KNOWN = "+380670001101"
 
 
 def test_calls_wait_out_a_crm_that_is_down(lab: Lab) -> None:
-    good_key, lab.world.nethunt.api_key = lab.world.nethunt.api_key, "revoked"
+    good_key, lab.world.nethunt.token = lab.world.nethunt.token, "revoked"
     lab.finish_call(KNOWN, talked_s=60, extension="202")
     lab.work()
     assert not lab.world.nethunt.call_logs
-    lab.world.nethunt.api_key = good_key
+    lab.world.nethunt.token = good_key
     lab.work()
     assert not lab.world.nethunt.call_logs, "it is not time to try again yet"
     lab.clock.forward(minutes=2)
@@ -34,7 +34,7 @@ def test_calls_wait_out_a_crm_that_is_down(lab: Lab) -> None:
 
 
 def test_a_job_that_never_succeeds_is_given_to_a_person(lab: Lab) -> None:
-    lab.world.nethunt.api_key = "revoked"
+    lab.world.nethunt.token = "revoked"
     lab.finish_call(KNOWN, talked_s=60, extension="202")
     for _ in range(len(RETRY_AFTER) + 1):
         lab.work()
@@ -43,7 +43,7 @@ def test_a_job_that_never_succeeds_is_given_to_a_person(lab: Lab) -> None:
     assert job.attempts == len(RETRY_AFTER) + 1
     assert len(lab.world.messages) == 1
     assert "не змогла обробити call pbx 1797900000.1" in lab.world.messages[0]
-    lab.world.nethunt.api_key = "fake-nethunt-key"
+    lab.world.nethunt.token = "fake-nethunt-key"
     assert lab.office.store.jobs.retry_failed(lab.clock()) == 1
     lab.work()
     assert len(lab.world.nethunt.call_logs) == 1

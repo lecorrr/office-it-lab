@@ -32,7 +32,7 @@ from officeit.pbx import PbxOptions, Trunk
 from officeit.services import calls, desk, money
 from officeit.services.calls import CallService
 from officeit.services.computers import ComputerService
-from officeit.services.crm import CrmService
+from officeit.services.crm import CONTACT_JOB, DEAL_JOB, CrmService
 from officeit.services.desk import DeskService
 from officeit.services.desk_setup import DeskSetup
 from officeit.services.money import MoneyService
@@ -43,7 +43,7 @@ from officeit.services.worker import DailyTask, Worker
 from officeit.settings import Settings
 from officeit.store import Database, Job, Store, UsageStore
 
-# What is left of the month's requests is kept for calls and payments, not for copies and audits.
+# What is left of the week's requests is kept for calls and payments, not for copies and audits.
 _RESERVED_SHARE = 0.2
 _BACKUPS_KEPT = 30  # one a day
 # Built again when the company's files change. The connections underneath stay.
@@ -78,7 +78,7 @@ def set_up_logging() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
-class MonthlyMeter:
+class WeeklyMeter:
     def __init__(
         self, usage: UsageStore, system: str, limit: int, now: Callable[[], datetime]
     ) -> None:
@@ -89,10 +89,10 @@ class MonthlyMeter:
 
     def spend(self, *, urgent: bool) -> None:
         now = self._now()
-        used = self._usage.this_month(self._system, now)
+        used = self._usage.this_week(self._system, now)
         if self._limit and not urgent and used >= self._limit * (1 - _RESERVED_SHARE):
             raise BudgetError(
-                f"{used} of {self._limit} {self._system} requests are used this month; "
+                f"{used} of {self._limit} {self._system} requests are used this week; "
                 "the rest is kept for calls and payments"
             )
         self._usage.add(self._system, now)
@@ -125,6 +125,7 @@ class Office:
         self.now = now
         self._sleep = sleep
         self._apis: list[Api] = []
+        self._crm_asked_at: datetime | None = None
         self._desk_synced_at: datetime | None = None
         self._desk_down_since: datetime | None = None
 
@@ -162,16 +163,15 @@ class Office:
 
     @cached_property
     def nethunt(self) -> NetHunt:
-        return NetHunt(self._nethunt_api, self.company.crm.time_zone)
+        return NetHunt(self._nethunt_api, self.company.crm)
 
     @cached_property
     def _nethunt_api(self) -> Api:
         settings = self.settings
-        if not settings.nethunt_email:
-            raise ConfigError("OFFICEIT_NETHUNT_EMAIL is not set")
-        meter = MonthlyMeter(self.store.usage, "NetHunt", settings.nethunt_monthly_calls, self.now)
-        key = settings.secret("nethunt_api_key")
-        return self._keep(nethunt_api(settings.nethunt_email, key, settings.nethunt_url, meter))
+        meter = WeeklyMeter(self.store.usage, "NetHunt", settings.nethunt_weekly_calls, self.now)
+        return self._keep(
+            nethunt_api(settings.secret("nethunt_api_key"), settings.nethunt_url, meter)
+        )
 
     @cached_property
     def finmap(self) -> Finmap:
@@ -338,8 +338,8 @@ class Office:
     def worker(self) -> Worker:
         handlers = {
             calls.JOB: self.calls.log_in_crm,
-            "contact": self._contact_changed,
-            money.DEAL_JOB: self._deal_changed,
+            CONTACT_JOB: self._contact_changed,
+            DEAL_JOB: self._deal_changed,
             money.PAYMENT_JOB: self._payment_changed,
         }
         daily = [
@@ -355,9 +355,11 @@ class Office:
         return Worker(self.store, handlers, daily, self.notifier, now=self.now, zone=self.zone)
 
     def work_once(self) -> None:
-        """One round of background work: new calls, queued jobs, alerts, the daily round."""
+        """One round of background work: new calls and changes, queued jobs, alerts, the daily
+        round."""
         self.reload_company()
         self.calls.collect(self.spool, self.now())
+        self._watch_crm()
         self.worker.run_due()
         self.calls.alert_overdue(self.now())
         self.worker.run_daily()
@@ -370,6 +372,18 @@ class Office:
     def listen_once(self) -> int:
         """Wait for people to write to the bot, for as long as Telegram holds the line."""
         return self.desk.listen(LISTEN_S)
+
+    def _watch_crm(self) -> None:
+        now, last = self.now(), self._crm_asked_at
+        every = timedelta(minutes=self.settings.nethunt_poll_min)
+        if not every or (last is not None and now - last < every):
+            return
+        self._crm_asked_at = now
+        try:
+            self.crm.look_for_changes(now)
+        except (RemoteError, BudgetError) as error:
+            # The next look starts from the same place, and the daily copy catches the rest.
+            log.warning("NetHunt was not asked what changed: %s", error)
 
     def _sync_desk(self) -> None:
         now = self.now()
@@ -402,7 +416,7 @@ class Office:
         self.money.payment_changed(job.key)
 
     def status(self) -> Status:
-        limit = self.settings.nethunt_monthly_calls
+        limit = self.settings.nethunt_weekly_calls
         overdue = self.money.overdue(self.today)
         return read_status(self.store, overdue, limit, self.now(), self.zone)
 

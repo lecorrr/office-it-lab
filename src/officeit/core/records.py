@@ -2,9 +2,8 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal, InvalidOperation
-from zoneinfo import ZoneInfo
 
 type Scalar = str | int | float | Decimal | bool | None
 type FieldValue = Scalar | Sequence[Scalar]
@@ -40,13 +39,12 @@ def money(value: FieldValue) -> Decimal | None:
     return amount.quantize(CENT) if amount.is_finite() else None
 
 
-def day(value: FieldValue, zone: ZoneInfo) -> date | None:
-    """A date field, which may come as a plain date or as a moment in UTC."""
+def day(value: FieldValue) -> date | None:
+    """A date such as 2026-12-31, or None when the field is empty or holds none."""
     found = texts(value)
     if len(found) != 1:
         return None
     try:
-        moment = datetime.fromisoformat(found[0])
+        return date.fromisoformat(found[0])
     except ValueError:
         return None
-    return moment.astimezone(zone).date() if moment.tzinfo else moment.date()

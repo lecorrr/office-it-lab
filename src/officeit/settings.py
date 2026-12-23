@@ -24,10 +24,10 @@ class Settings(BaseSettings):
     hook_token: SecretStr = _NOT_SET
     lead_token: SecretStr = _NOT_SET  # what the website sends along with a lead, checked by n8n
 
-    nethunt_email: str = ""
-    nethunt_api_key: SecretStr = _NOT_SET
+    nethunt_api_key: SecretStr = _NOT_SET  # a token of the API v2, nh_live_...
     nethunt_url: str = nethunt.BASE_URL
-    nethunt_monthly_calls: int = Field(default=1000, ge=0)  # 0: the plan has no limit
+    nethunt_weekly_calls: int = Field(default=20_000, ge=0)  # 0: the plan has no limit
+    nethunt_poll_min: int = Field(default=5, ge=0)  # 0: only the workflows tell what changed
 
     finmap_api_key: SecretStr = _NOT_SET
     finmap_url: str = finmap.BASE_URL

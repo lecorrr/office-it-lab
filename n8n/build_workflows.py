@@ -108,20 +108,20 @@ def lead_form() -> dict[str, Any]:
         node("Is it complete", "n8n-nodes-base.if", 2, 440, 0,
              parameters=condition("={{ $json.valid }}")),
         node("Find the contact", nethunt, 1, 660, -120, credentials=NETHUNT, alwaysOutputData=True,
-             parameters={"resource": "record", "operation": "search", "folderId": contacts,
-                         "query": f"={phone}:{{{{ $json.phone }}}}", "limit": 1}),
+             parameters={"resource": "record", "operation": "find", "folderId": contacts,
+                         "fieldName": phone, "value": "={{ $json.phone }}", "limit": 1}),
         node("Is it known", "n8n-nodes-base.if", 2, 880, -120,
-             parameters=condition("={{ Boolean($json.recordId) }}")),
+             parameters=condition("={{ Boolean($json.id) }}")),
         node("Note the request", nethunt, 1, 1100, -240, credentials=NETHUNT,
-             parameters={"resource": "comment", "operation": "create",
-                         "recordId": "={{ $json.recordId }}", "text": comment}),
+             parameters={"resource": "comment", "operation": "create", "folderId": contacts,
+                         "recordId": "={{ $json.id }}", "text": comment}),
         respond("Known client", 1320, -240, 200, '{"status": "known"}'),
         node("Create the contact", nethunt, 1, 1100, 0, credentials=NETHUNT,
              parameters={"resource": "record", "operation": "create", "folderId": contacts,
-                         "timeZone": CRM.time_zone, "fields": {"field": fields}}),
+                         "fields": {"field": fields}}),
         node("Note the first request", nethunt, 1, 1320, 0, credentials=NETHUNT,
-             parameters={"resource": "comment", "operation": "create",
-                         "recordId": "={{ $json.recordId }}", "text": comment}),
+             parameters={"resource": "comment", "operation": "create", "folderId": contacts,
+                         "recordId": "={{ $json.id }}", "text": comment}),
         respond("New client", 1540, 0, 201, '{"status": "created"}'),
         respond("Ask to correct", 660, 140, 422, "={{ JSON.stringify({ errors: $json.errors }) }}"),
     ]  # fmt: skip
@@ -164,21 +164,26 @@ def morning_summary() -> dict[str, Any]:
 
 
 def new_deals() -> dict[str, Any]:
-    title, company = CRM.field("deals", "title"), CRM.field("deals", "company")
-    text = f"'Нова угода: ' + $json.fields['{title}'] + ' (' + $json.fields['{company}'] + ')'"
-    # Once an hour in office time is about 220 of the plan's monthly requests.
+    title, name = CRM.field("deals", "title"), CRM.field("companies", "title")
+    deal = "$('New deal').item.json.fields"
+    text = f"'Нова угода: ' + {deal}['{title}'] + ' (' + $json.fields['{name}'] + ')'"
+    # The deal comes with the id of its company, and people want the name.
+    company = f"={{{{ $json.fields['{CRM.field('deals', 'company')}'] }}}}"
     hourly = {"item": [{"mode": "custom", "cronExpression": "0 9-18 * * 1-5"}]}
     nodes = [
         node("New deal", "n8n-nodes-nethunt.netHuntTrigger", 1, 0, 0, credentials=NETHUNT,
              parameters={"event": "recordCreated", "folderId": folder_id("deals"),
                          "pollTimes": hourly}),
-        telegram("Tell the sales chat", 220, 0, text),
+        node("Get the company", "n8n-nodes-nethunt.netHunt", 1, 220, 0, credentials=NETHUNT,
+             parameters={"resource": "record", "operation": "get",
+                         "folderId": folder_id("companies"), "recordId": company}),
+        telegram("Tell the sales chat", 440, 0, text),
     ]  # fmt: skip
     return workflow(
         "NewDealsNotice01",
         "Нові угоди в чат продажів",
         nodes,
-        {"New deal": link("Tell the sales chat")},
+        {"New deal": link("Get the company"), "Get the company": link("Tell the sales chat")},
     )
 
 

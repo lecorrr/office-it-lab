@@ -19,7 +19,6 @@ from officeit.fakes.pbx import FakePbx
 from officeit.fakes.telegram import FakeTelegram
 from officeit.fakes.world import (
     AGENT_PASSWORD,
-    EMAIL,
     FINMAP_KEY,
     GLPI_PASSWORD,
     GOOGLE_TOKEN,
@@ -154,7 +153,6 @@ def lab(company: Company, clock: Clock, tmp_path: Path) -> Iterator[Lab]:
             _env_file=None,
             data_dir=tmp_path / "data",
             hook_token=SecretStr(HOOK_TOKEN),
-            nethunt_email=EMAIL,
             nethunt_api_key=SecretStr(NETHUNT_KEY),
             nethunt_url=f"{fakes_url}/nethunt",
             finmap_api_key=SecretStr(FINMAP_KEY),

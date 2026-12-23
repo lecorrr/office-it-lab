@@ -21,7 +21,7 @@ from officeit.adapters.asterisk import OfficeMode
 from officeit.adapters.http import Api
 from officeit.company import load_company
 from officeit.core.access import Finding, Step
-from officeit.core.crm import setup_guide
+from officeit.core.crm import describe_step, setup_guide
 from officeit.core.sorting import PROMPT
 from officeit.errors import ConfigError, OfficeItError
 from officeit.fakes.agents import LAPTOPS, report
@@ -49,6 +49,8 @@ for name, group in {
     "people": people, "crm": crm, "phones": phones, "money": money, "tasks": tasks, "desk": desk,
 }.items():  # fmt: skip
     app.add_typer(group, name=name)
+
+_COMPLETE_CRM = "У NetHunt є все з nethunt.yaml, створювати нічого"
 
 Day = Annotated[
     datetime | None, typer.Option("--on", formats=["%Y-%m-%d"], help="As if it were this day.")
@@ -111,6 +113,34 @@ def crm_check() -> None:
         if not drift:
             print("Налаштування NetHunt збігаються з nethunt.yaml")
         raise typer.Exit(code=1 if any(item.breaks for item in drift) else 0)
+
+
+@crm.command("plan")
+def crm_plan() -> None:
+    """Show which folders, fields and options NetHunt lacks, and create nothing."""
+    with _office() as office:
+        steps = office.crm.plan()
+        for step in steps:
+            print(describe_step(office.company.crm, step))
+        if not steps:
+            print(_COMPLETE_CRM)
+
+
+@crm.command("apply")
+def crm_apply() -> None:
+    """Create the folders, fields and options that NetHunt lacks, and change nothing else there.
+
+    Exit code 1 when NetHunt refused something.
+    """
+    with _office() as office:
+        done = office.crm.apply()
+        for step, refusal in done:
+            print(describe_step(office.company.crm, step))
+            if refusal:
+                print(f"  ВІДМОВА: {refusal}")
+        if not done:
+            print(_COMPLETE_CRM)
+        raise typer.Exit(code=1 if any(refusal for _, refusal in done) else 0)
 
 
 @crm.command("folders")
@@ -215,6 +245,19 @@ def phones_ring(
         server = (settings.sip_host, settings.sip_port)
         reached = ring(server, settings.trunk_host, attempt, print)
     raise typer.Exit(code=0 if reached else 1)
+
+
+@money.command("setup")
+def money_setup() -> None:
+    """Create the income categories that Finmap lacks. Exit code 1 when the account is missing."""
+    with _office() as office:
+        for label in office.money.set_up():
+            print(f"створити категорію доходів «{label}»")
+        if not office.money.has_account():
+            account = office.company.finance.account
+            print(f"рахунку «{account}» немає: його створюють у Finmap, API цього не вміє")
+            raise typer.Exit(code=1)
+        print("У Finmap є рахунок і категорії з finance.yaml")
 
 
 @money.command("review")
@@ -446,8 +489,7 @@ def n8n_credentials() -> None:
     """Print the credentials that the n8n workflows use, for n8n's import command."""
     settings = load_settings()
     nethunt = {
-        "email": settings.nethunt_email,
-        "apiKey": settings.secret("nethunt_api_key"),
+        "apiToken": settings.secret("nethunt_api_key"),
         "baseUrl": settings.nethunt_url,
     }
     lead = {"name": "X-Lead-Token", "value": settings.secret("lead_token")}

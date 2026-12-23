@@ -46,4 +46,4 @@ class OutcomeUnknownError(RemoteError):
 
 
 class BudgetError(OfficeItError):
-    """The month's API calls are spent down to the reserve kept for urgent ones."""
+    """The week's API calls are spent down to the reserve kept for urgent ones."""

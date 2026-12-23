@@ -5,7 +5,6 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
-from zoneinfo import ZoneInfo
 
 from officeit.core.company import Company, Folder
 from officeit.core.phones import pretty, to_e164
@@ -103,13 +102,12 @@ def _find_duplicates(key: str, folder: Folder, records: Iterable[Record]) -> lis
 def _find_forgotten(
     company: Company, folder: Folder, records: Iterable[Record], today: date
 ) -> list[Issue]:
-    zone = ZoneInfo(company.crm.time_zone)
     issues = []
     for record in records:
         stage = text(record.fields.get(folder.fields["stage"].name))
         if stage in company.finance.stages.closed:
             continue
-        next_step = day(record.fields.get(folder.fields["next_step_on"].name), zone)
+        next_step = day(record.fields.get(folder.fields["next_step_on"].name))
         if next_step is None or next_step < today:
             detail = f"крок прострочено з {next_step:%d.%m.%Y}" if next_step else "дату не вказано"
             title = _title(folder, record)

@@ -1,6 +1,6 @@
-# The NetHunt workspace. NetHunt's API can read folder and field names but not create them,
-# so `officeit crm guide` prints the steps to click through and `officeit crm check`
-# compares the live workspace with this file.
+# The NetHunt workspace. `officeit crm apply` creates the folders and fields that are missing, and
+# `officeit crm check` compares the live workspace with this file. Roles and automations are set by
+# hand, because NetHunt's API has nothing for them: `officeit crm guide` prints the steps.
 time_zone: Europe/Kyiv
 folders:
   companies:
@@ -18,7 +18,7 @@ folders:
       title: {name: Name, type: text, required: true, note: Прізвище та ім'я}
       phone: {name: Телефон, type: phone, required: true, note: У форматі +380XXXXXXXXX}
       email: {name: Email, type: email}
-      company: {name: Компанія, type: link}
+      company: {name: Компанія, type: link, to: companies}
       manager: {name: Менеджер, type: user, required: true}
       source: {name: Джерело, type: select, options: [Сайт, Телефон, Рекомендація, Виставка]}
   deals:
@@ -26,7 +26,7 @@ folders:
     purpose: Замовлення від першої розмови до оплати.
     fields:
       title: {name: Name, type: text, required: true}
-      company: {name: Компанія, type: link, required: true}
+      company: {name: Компанія, type: link, to: companies, required: true}
       service: {name: Послуга, type: select, required: true, options: [Доставка авто, Підбір авто, Супровід імпорту]}
       stage: {name: Стадія, type: select, required: true, options: [Нова, Прорахунок, Договір, Рахунок виставлено, Оплачено, Програно, Скасовано]}
       amount: {name: Сума, type: number, note: "У гривнях, з ПДВ"}
@@ -41,6 +41,7 @@ roles:
   Керівник: Усі записи свого відділу, звіти, зміна відповідального.
   Менеджер: "Свої записи: перегляд, створення, зміна. Без видалення та експорту."
   Перегляд: Перегляд без змін.
+# Not required: the program asks what has changed every five minutes. With these it knows at once.
 automations:
   - name: Угода змінила стадію
     folder: deals

@@ -105,7 +105,7 @@
           "flow": [
             {
               "id": 5,
-              "module": "http:ActionSendDataBasicAuth",
+              "module": "http:ActionSendDataAPIKeyAuth",
               "version": 3,
               "parameters": {
                 "auth": null,
@@ -113,21 +113,23 @@
                 "useNewZLibDeCompress": true
               },
               "mapper": {
-                "url": "https://nethunt.com/api/v1/zapier/searches/find-record/{{2.folder}}",
+                "url": "https://nethunt.com/api/v2/folders/{{2.folder}}/records/filter",
                 "serializeUrl": false,
-                "method": "get",
+                "method": "post",
                 "headers": [],
                 "qs": [
                   {
-                    "name": "query",
-                    "value": "Телефон:{{2.phone}}"
+                    "name": "fieldKeys",
+                    "value": "label"
                   },
                   {
                     "name": "limit",
                     "value": "1"
                   }
                 ],
-                "bodyType": "",
+                "bodyType": "raw",
+                "contentType": "application/json",
+                "data": "{\"filter\": {\"Телефон\": \"{{2.phone}}\"}}",
                 "parseResponse": true,
                 "timeout": "",
                 "shareCookies": false,
@@ -189,7 +191,7 @@
                   "flow": [
                     {
                       "id": 7,
-                      "module": "http:ActionSendDataBasicAuth",
+                      "module": "http:ActionSendDataAPIKeyAuth",
                       "version": 3,
                       "parameters": {
                         "auth": null,
@@ -197,12 +199,14 @@
                         "useNewZLibDeCompress": true
                       },
                       "mapper": {
-                        "url": "https://nethunt.com/api/v1/zapier/actions/create-comment/{{5.data[].recordId}}",
+                        "url": "https://nethunt.com/api/v2/folders/{{2.folder}}/records/{{5.data.records[].id}}/timeline/comments",
                         "serializeUrl": false,
                         "method": "post",
                         "headers": [],
                         "qs": [],
                         "bodyType": "raw",
+                        "contentType": "application/json",
+                        "data": "{\"text\": \"Заявка з сайту: {{2.message}}\"}",
                         "parseResponse": true,
                         "timeout": "",
                         "shareCookies": false,
@@ -212,9 +216,7 @@
                         "useQuerystring": false,
                         "gzip": true,
                         "useMtls": false,
-                        "followAllRedirects": false,
-                        "contentType": "application/json",
-                        "data": "{\"text\": \"Заявка з сайту: {{2.message}}\"}"
+                        "followAllRedirects": false
                       },
                       "onerror": [
                         {
@@ -241,7 +243,7 @@
                         "conditions": [
                           [
                             {
-                              "a": "id:{{5.data[].recordId}}",
+                              "a": "id:{{5.data.records[].id}}",
                               "o": "text:pattern",
                               "b": "^id:\\S"
                             }
@@ -285,7 +287,7 @@
                   "flow": [
                     {
                       "id": 9,
-                      "module": "http:ActionSendDataBasicAuth",
+                      "module": "http:ActionSendDataAPIKeyAuth",
                       "version": 3,
                       "parameters": {
                         "auth": null,
@@ -293,12 +295,19 @@
                         "useNewZLibDeCompress": true
                       },
                       "mapper": {
-                        "url": "https://nethunt.com/api/v1/zapier/actions/create-record/{{2.folder}}",
+                        "url": "https://nethunt.com/api/v2/folders/{{2.folder}}/records",
                         "serializeUrl": false,
                         "method": "post",
                         "headers": [],
-                        "qs": [],
+                        "qs": [
+                          {
+                            "name": "fieldKeys",
+                            "value": "label"
+                          }
+                        ],
                         "bodyType": "raw",
+                        "contentType": "application/json",
+                        "data": "{\"fields\": {\"Name\": \"{{2.name}}\", \"Телефон\": \"{{2.phone}}\", \"Менеджер\": \"olena.kovalchuk@autolan.example\", \"Джерело\": \"Сайт\"}}",
                         "parseResponse": true,
                         "timeout": "",
                         "shareCookies": false,
@@ -308,9 +317,7 @@
                         "useQuerystring": false,
                         "gzip": true,
                         "useMtls": false,
-                        "followAllRedirects": false,
-                        "contentType": "application/json",
-                        "data": "{\"timeZone\": \"Europe/Kyiv\", \"fields\": {\"Name\": \"{{2.name}}\", \"Телефон\": \"{{2.phone}}\", \"Менеджер\": \"olena.kovalchuk@autolan.example\", \"Джерело\": \"Сайт\"}}"
+                        "followAllRedirects": false
                       },
                       "onerror": [
                         {
@@ -337,7 +344,7 @@
                         "conditions": [
                           [
                             {
-                              "a": "id:{{5.data[].recordId}}",
+                              "a": "id:{{5.data.records[].id}}",
                               "o": "text:notpattern",
                               "b": "^id:\\S"
                             }
@@ -354,7 +361,7 @@
                     },
                     {
                       "id": 10,
-                      "module": "http:ActionSendDataBasicAuth",
+                      "module": "http:ActionSendDataAPIKeyAuth",
                       "version": 3,
                       "parameters": {
                         "auth": null,
@@ -362,12 +369,14 @@
                         "useNewZLibDeCompress": true
                       },
                       "mapper": {
-                        "url": "https://nethunt.com/api/v1/zapier/actions/create-comment/{{9.data.recordId}}",
+                        "url": "https://nethunt.com/api/v2/folders/{{2.folder}}/records/{{9.data.id}}/timeline/comments",
                         "serializeUrl": false,
                         "method": "post",
                         "headers": [],
                         "qs": [],
                         "bodyType": "raw",
+                        "contentType": "application/json",
+                        "data": "{\"text\": \"Заявка з сайту: {{2.message}}\"}",
                         "parseResponse": true,
                         "timeout": "",
                         "shareCookies": false,
@@ -377,9 +386,7 @@
                         "useQuerystring": false,
                         "gzip": true,
                         "useMtls": false,
-                        "followAllRedirects": false,
-                        "contentType": "application/json",
-                        "data": "{\"text\": \"Заявка з сайту: {{2.message}}\"}"
+                        "followAllRedirects": false
                       },
                       "onerror": [
                         {

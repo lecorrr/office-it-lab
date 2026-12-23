@@ -15,16 +15,15 @@ import httpx
 Module = dict[str, Any]
 Outputs = dict[int, Any]
 
-# The fields of "Make a request", version 3, as Make exports them. "data" and "contentType" are
-# there only with a body.
+# The fields of a request with a body, version 3, as Make exports them.
 _REQUEST_FIELDS = {
-    "url", "serializeUrl", "method", "headers", "qs", "bodyType", "parseResponse", "timeout",
-    "shareCookies", "ca", "rejectUnauthorized", "followRedirect", "useQuerystring", "gzip",
-    "useMtls", "followAllRedirects",
+    "url", "serializeUrl", "method", "headers", "qs", "bodyType", "contentType", "data",
+    "parseResponse", "timeout", "shareCookies", "ca", "rejectUnauthorized", "followRedirect",
+    "useQuerystring", "gzip", "useMtls", "followAllRedirects",
 }  # fmt: skip
 _KNOWN = {
     ("gateway:CustomWebHook", 1), ("gateway:WebhookRespond", 1), ("builtin:BasicRouter", 1),
-    ("builtin:Break", 1), ("util:SetVariables", 1), ("http:ActionSendDataBasicAuth", 3),
+    ("builtin:Break", 1), ("util:SetVariables", 1), ("http:ActionSendDataAPIKeyAuth", 3),
 }  # fmt: skip
 
 
@@ -90,14 +89,14 @@ class Scenario:
 
     def _send(self, module: Module, outputs: Outputs) -> dict[str, Any]:
         mapper = module["mapper"]
-        body = {"data", "contentType"} if mapper["bodyType"] else set()
-        assert set(mapper) == _REQUEST_FIELDS | body
+        assert set(mapper) == _REQUEST_FIELDS
+        assert mapper["bodyType"] == "raw"
         assert module["parameters"]["handleErrors"], "a refusal would look like an answer"
         assert mapper["url"].startswith(self.base_url)
         path = str(fill(mapper["url"].removeprefix(self.base_url), outputs))
         query = {item["name"]: str(fill(item["value"], outputs)) for item in mapper["qs"]}
-        content = str(fill(mapper["data"], outputs)).encode() if body else None
-        headers = {"Content-Type": mapper["contentType"]} if body else {}
+        content = str(fill(mapper["data"], outputs)).encode()
+        headers = {"Content-Type": mapper["contentType"]}
         answer = self.client.request(
             mapper["method"].upper(), path, params=query, content=content, headers=headers
         )

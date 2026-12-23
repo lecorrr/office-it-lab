@@ -168,12 +168,15 @@ class CrmField(Model):
     type: FieldType
     required: bool = False
     options: tuple[str, ...] = ()
+    to: Slug | None = None  # the folder that a link leads to
     note: str = ""
 
     @model_validator(mode="after")
-    def _only_a_select_has_options(self) -> Self:
+    def _has_what_its_type_needs(self) -> Self:
         if (self.type == "select") != bool(self.options):
             raise ValueError(f"field {self.name!r}: options belong to a select, and it needs them")
+        if (self.type == "link") != (self.to is not None):
+            raise ValueError(f"field {self.name!r}: `to` belongs to a link, and it needs one")
         return self
 
 
@@ -283,6 +286,10 @@ class Company(Model):
             missing = [key for key in keys if key not in fields]
             if missing:
                 yield f"the CRM folder {folder!r} lacks {', '.join(missing)}"
+        for described in self.crm.folders.values():
+            for field in described.fields.values():
+                if field.to is not None and field.to not in self.crm.folders:
+                    yield f"field {field.name!r} links to {field.to!r}, which is no CRM folder"
         for automation in self.crm.automations:
             if automation.folder not in self.crm.folders:
                 yield f"automation {automation.name!r} uses an unknown folder"

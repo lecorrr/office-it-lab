@@ -43,7 +43,7 @@ def read_status(
         overdue=overdue,
         failed=[f"{job.kind} {job.key}: {job.error}" for job in store.jobs.failed()],
         waiting=store.jobs.waiting(),
-        requests=store.usage.this_month("NetHunt", now),
+        requests=store.usage.this_week("NetHunt", now),
         request_limit=request_limit,
     )
 
@@ -61,7 +61,7 @@ def describe(status: Status) -> str:
         *_listed("Прострочені рахунки", [_deal(deal) for deal in status.overdue]),
         *_listed("Не вдалося обробити", status.failed),
         f"Черга інтеграції: {status.waiting}",
-        f"Запити до NetHunt цього місяця: {status.requests}{limit}",
+        f"Запити до NetHunt цього тижня: {status.requests}{limit}",
     ]
     return "\n".join(lines)
 

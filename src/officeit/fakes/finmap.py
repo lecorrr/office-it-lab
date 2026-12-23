@@ -72,6 +72,9 @@ class FakeFinmap:
         income = "/v2.2/operations/income"
         router.add_api_route("/v2.2/accounts", self._account_list, methods=["GET"])
         router.add_api_route("/v2.2/categories/income", self._category_list, methods=["GET"])
+        router.add_api_route(
+            "/v2.2/categories/income", self._create_category, methods=["POST"], status_code=201
+        )
         router.add_api_route(income, self._create, methods=["POST"], status_code=201)
         router.add_api_route(f"{income}/byExternalId/{{key}}", self._update, methods=["PATCH"])
         router.add_api_route(f"{income}/byExternalId/{{key}}", self._delete, methods=["DELETE"])
@@ -91,6 +94,13 @@ class FakeFinmap:
             {"id": key, "label": label, "parentId": "", "isSystem": False, "vendorEditLockUrl": ""}
             for label, key in self.categories.items()
         ]
+
+    def _create_category(self, request: Request, body: JsonBody) -> dict[str, str]:
+        self._admit(request)
+        if not body.get("label"):
+            raise HTTPException(400, "label should not be empty")
+        self.categories[body["label"]] = secrets.token_hex(12)
+        return {"id": self.categories[body["label"]], "label": body["label"]}
 
     def _create(self, request: Request, body: JsonBody) -> dict[str, str]:
         self._admit(request)

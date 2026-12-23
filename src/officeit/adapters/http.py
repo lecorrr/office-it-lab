@@ -54,6 +54,7 @@ class Api:
         *,
         meter: Meter | None = None,
         throttled: Callable[[httpx.Response], bool] = lambda response: response.status_code == 429,
+        retry_after: Callable[[httpx.Response], float | None] | None = None,
         pauses_s: Sequence[float] = _PAUSES_S,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -61,6 +62,7 @@ class Api:
         self._client = client
         self._meter = meter or Unlimited()
         self._throttled = throttled
+        self._retry_after = retry_after or _retry_after
         self._pauses_s = pauses_s
         self._sleep = sleep
 
@@ -78,8 +80,9 @@ class Api:
         *,
         params: Params | None = None,
         repeatable: bool = False,
+        urgent: bool = True,
     ) -> Any:
-        return self._send(method, path, params, body, repeatable=repeatable, urgent=True)
+        return self._send(method, path, params, body, repeatable=repeatable, urgent=urgent)
 
     def upload(self, path: str, about: object, name: str, content: bytes) -> Any:
         """Send a file with a description of it, the way GLPI expects them."""
@@ -146,7 +149,7 @@ class Api:
         status = response.status_code
         message = f"{what}: {status} {_reason(response)}"
         if self._throttled(response):
-            return UnavailableError(message, _retry_after(response))
+            return UnavailableError(message, self._retry_after(response))
         if status >= 500:
             return UnavailableError(message) if repeatable else OutcomeUnknownError(message)
         by_status = {401: AuthError, 403: AuthError, 404: NotFoundError, 409: ConflictError}

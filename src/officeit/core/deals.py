@@ -5,7 +5,6 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
-from zoneinfo import ZoneInfo
 
 from officeit.core.company import Company, Finance
 from officeit.core.records import Record, day, money, text
@@ -52,7 +51,7 @@ def read_deal(company: Company, record: Record, paid: Decimal = ZERO) -> Deal:
         stage=value("stage"),
         manager=value("manager"),
         invoice=value("invoice"),
-        due_on=day(record.fields.get(fields["due_on"]), ZoneInfo(company.crm.time_zone)),
+        due_on=day(record.fields.get(fields["due_on"])),
         amount=money(record.fields.get(fields["amount"])),
         paid=paid,
     )

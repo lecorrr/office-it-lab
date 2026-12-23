@@ -13,7 +13,6 @@ from officeit.core.tickets import from_html
 from officeit.fakes.hooks import http_hook
 from officeit.fakes.pbx import FakePbx
 from officeit.fakes.world import (
-    EMAIL,
     FINMAP_KEY,
     GLPI_PASSWORD,
     GOOGLE_TOKEN,
@@ -78,7 +77,6 @@ def _settings(root: Path, fakes_url: str, pbx_url: str) -> Settings:
         _env_file=None,
         data_dir=root / "data",
         hook_token=SecretStr(_TOKEN),
-        nethunt_email=EMAIL,
         nethunt_api_key=SecretStr(NETHUNT_KEY),
         nethunt_url=f"{fakes_url}/nethunt",
         finmap_api_key=SecretStr(FINMAP_KEY),

@@ -1,50 +1,145 @@
 """The same checks against the stand-ins, on every run, and against the real services.
 
-`make live` runs the second half with the keys from .env. It creates one contact, one deal and
-one planned income, and deletes them again.
+`make live` runs the second half with the keys that `make live-keys` puts into .env.live. It creates
+what company/nethunt.yaml and finance.yaml describe, and then two companies, a contact, two deals
+and three incomes for «Перевірка інтеграції», which it deletes again. What was sent and received is
+in out/live.log, without the keys.
 """
 
-from collections.abc import Iterator
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
 import pytest
 from pydantic import SecretStr
 
 from officeit.core.company import Company
-from officeit.fakes.world import EMAIL, FINMAP_KEY, NETHUNT_KEY, World, serving
-from officeit.settings import Settings, load_settings
+from officeit.core.crm import describe_step
+from officeit.fakes.world import FINMAP_KEY, NETHUNT_KEY, World, serving
+from officeit.settings import Settings
 from officeit.wiring import Office
+from tests.conftest import ROOT
+from tests.live.keys import KEYS, read_keys
 
 BOTH = [pytest.param("stand-in"), pytest.param("real", marks=pytest.mark.live)]
+LOG = ROOT / "out" / "live.log"
+# What the documentation leaves open, and what turned out. Printed after the tests.
+_FACTS: list[str] = []
 
 
-@pytest.fixture(scope="module", params=BOTH)
-def office(
+@dataclass
+class Site:
+    office: Office
+    manager: str  # a user of the NetHunt workspace
+    real: bool = False
+    facts: list[str] = field(default_factory=list)
+
+    def eventually[T](
+        self, what: str, look: Callable[[], T], enough: Callable[[T], object] = bool
+    ) -> T:
+        """A real service may need a moment before what was written can be found."""
+        began = time.monotonic()
+        while not enough(found := look()) and self.real and time.monotonic() < began + 60:
+            time.sleep(1)
+        waited = round(time.monotonic() - began)
+        if waited > 1:
+            self.facts.append(f"{what}: after {waited} s")
+        return found
+
+
+@pytest.fixture(scope="session", params=BOTH)
+def site(
     request: pytest.FixtureRequest, company: Company, tmp_path_factory: pytest.TempPathFactory
-) -> Iterator[Office]:
+) -> Iterator[Site]:
     folder: Path = tmp_path_factory.mktemp("contract")
     if request.param == "real":
-        settings = load_settings()
-        assert "127.0.0.1" not in settings.nethunt_url + settings.finmap_url, (
-            "empty OFFICEIT_NETHUNT_URL= and OFFICEIT_FINMAP_URL= in .env to reach the real ones"
-        )
-        settings.data_dir = folder
-        office = Office(settings, company=company)
-        yield office
-        office.close()
+        yield from _real_site(company, folder)
         return
     world = World(company, lambda: datetime.now(UTC))
     with serving(world.app()) as url:
         settings = Settings(
             _env_file=None,
             data_dir=folder,
-            nethunt_email=EMAIL,
+            hook_token=SecretStr("contract"),
             nethunt_api_key=SecretStr(NETHUNT_KEY),
             nethunt_url=f"{url}/nethunt",
             finmap_api_key=SecretStr(FINMAP_KEY),
             finmap_url=f"{url}/finmap",
         )
         office = Office(settings, company=company)
-        yield office
+        yield Site(office, company.access.email("taras.melnyk"))
         office.close()
+
+
+@pytest.fixture(scope="session")
+def office(site: Site) -> Office:
+    return site.office
+
+
+def _real_site(company: Company, folder: Path) -> Iterator[Site]:
+    keys = read_keys()
+    if not {"LIVE_MANAGER", "OFFICEIT_NETHUNT_API_KEY", "OFFICEIT_FINMAP_API_KEY"} <= keys.keys():
+        pytest.exit("NetHunt and Finmap need their keys: run `make live-keys` first", returncode=2)
+    settings = Settings(_env_file=KEYS, data_dir=folder, hook_token=SecretStr("contract"))
+    office = Office(settings, company=company)
+    LOG.parent.mkdir(exist_ok=True)
+    LOG.write_text(f"{datetime.now(UTC):%Y-%m-%d %H:%M} UTC\n", encoding="utf-8")
+    for api in (office._nethunt_api, office._finmap_api):
+        api._client.event_hooks = {"response": [_write_down]}
+        api._pauses_s = (2.0, 30.0, 60.0)  # a minute's limit may be reached here
+    _set_up(office)
+    _write_scenario(office, keys["LIVE_MANAGER"])
+    yield Site(office, keys["LIVE_MANAGER"], real=True, facts=_FACTS)
+    office.close()
+
+
+def _set_up(office: Office) -> None:
+    for _ in range(2):  # the second time only for what NetHunt has refused
+        _FACTS.extend(
+            describe_step(office.company.crm, step) + (f": {refusal}" if refusal else "")
+            for step, refusal in office.crm.apply()
+        )
+    accounts = office.finmap.accounts()
+    if not accounts:
+        pytest.exit("Finmap has no account yet: create one there, with any name", returncode=2)
+    if office.company.finance.account not in accounts:
+        # The one from finance.yaml cannot be created through the API, and any will do here.
+        finance = office.company.finance.model_copy(update={"account": accounts[0]})
+        office.company = office.company.model_copy(update={"finance": finance})
+    _FACTS.append(f"Finmap: рахунок «{office.company.finance.account}»")
+    _FACTS.extend(f"Finmap: створити категорію «{label}»" for label in office.money.set_up())
+
+
+def _write_scenario(office: Office, manager: str) -> None:
+    """The website form for Make, ready to be imported for this workspace."""
+    folder = office.crm.folder_ids()[office.company.crm.folders["contacts"].name]
+    fields = office._nethunt_api.get(f"/folders/{folder}")["fields"]
+    (title,) = [item["name"] for item in fields if item["id"] == "name"]
+    _FACTS.append(f"NetHunt: a contact's name is in the field «{title}»")
+    out = LOG.with_name("lead-form.json")
+    options = ["--folder", folder, "--manager", manager, "--title", title, "--out", str(out)]
+    subprocess.run([sys.executable, "makecom/build_scenario.py", *options], cwd=ROOT, check=True)
+    _FACTS.append(f"Make: {out.relative_to(ROOT)} is the form's scenario for this workspace")
+
+
+def _write_down(response: httpx.Response) -> None:
+    request = response.request
+    sent, got = request.content.decode(), response.read().decode(errors="replace")
+    with LOG.open("a", encoding="utf-8") as log:
+        log.write(
+            f"\n{request.method} {request.url}\n{sent}\n-> {response.status_code}\n{got[:4000]}\n"
+        )
+
+
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    if not _FACTS:
+        return
+    terminalreporter.section("what the real services do")
+    for fact in _FACTS:
+        terminalreporter.write_line(fact)
+    terminalreporter.write_line(f"Everything that was sent and received: {LOG.relative_to(ROOT)}")

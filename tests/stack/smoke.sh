@@ -12,7 +12,7 @@ fail() {
 nethunt() {
   # shellcheck disable=SC1091
   (set -a && . ./.env && curl --fail --silent --show-error \
-    --user "$OFFICEIT_NETHUNT_EMAIL:$OFFICEIT_NETHUNT_API_KEY" "$OFFICEIT_NETHUNT_URL$1")
+    --header "Authorization: Bearer $OFFICEIT_NETHUNT_API_KEY" "$OFFICEIT_NETHUNT_URL$1")
 }
 
 echo "== access is applied, and applying it again changes nothing but manual tasks"
@@ -38,9 +38,9 @@ echo "== nobody answers the third call"
 if officeit phones ring +380670001102; then echo "(the caller heard that we will call back)"; fi
 
 echo "== all three calls are in the CRM"
-contacts=$(nethunt /triggers/readable-folder | jq --raw-output '.[] | select(.name == "Контакти") | .id')
+contacts=$(nethunt /folders | jq --raw-output '.[] | select(.name == "Контакти") | .id')
 for _ in $(seq 30); do
-  logs=$(nethunt "/triggers/new-call-log/$contacts")
+  logs=$(nethunt "/folders/$contacts/timeline?types=call" | jq .events)
   [ "$(jq length <<<"$logs")" -ge 3 ] && break
   sleep 1
 done

@@ -1,4 +1,4 @@
-"""Counts API calls per month, because NetHunt's plans limit them, and remembers what was said."""
+"""Counts API calls per week, because NetHunt's plans limit them, and remembers what was said."""
 
 from datetime import datetime
 
@@ -11,17 +11,17 @@ class UsageStore:
 
     def add(self, system: str, now: datetime) -> None:
         self._db.run(
-            "INSERT INTO api_calls VALUES (:system, :month, 1)"
-            " ON CONFLICT (system, month) DO UPDATE SET calls = calls + 1",
+            "INSERT INTO api_calls VALUES (:system, :week, 1)"
+            " ON CONFLICT (system, week) DO UPDATE SET calls = calls + 1",
             system=system,
-            month=f"{now:%Y-%m}",
+            week=_week(now),
         )
 
-    def this_month(self, system: str, now: datetime) -> int:
+    def this_week(self, system: str, now: datetime) -> int:
         row = self._db.row(
-            "SELECT calls FROM api_calls WHERE system = :system AND month = :month",
+            "SELECT calls FROM api_calls WHERE system = :system AND week = :week",
             system=system,
-            month=f"{now:%Y-%m}",
+            week=_week(now),
         )
         return int(row["calls"]) if row else 0
 
@@ -42,3 +42,7 @@ class NoticeStore:
 
     def forget(self, prefix: str) -> None:
         self._db.run("DELETE FROM notices WHERE key LIKE :prefix || '%'", prefix=prefix)
+
+
+def _week(now: datetime) -> str:
+    return f"{now:%G-W%V}"

@@ -10,7 +10,12 @@ import type {
 } from 'n8n-workflow';
 import { NodeApiError } from 'n8n-workflow';
 
+import type { Field } from './fields';
+
 type Context = IExecuteFunctions | ILoadOptionsFunctions | IPollFunctions;
+
+/** Fields go by the names that people see, and not by their ids. */
+export const BY_NAME = { fieldKeys: 'label' };
 
 export async function netHuntRequest(
 	this: Context,
@@ -18,14 +23,12 @@ export async function netHuntRequest(
 	path: string,
 	qs: IDataObject = {},
 	body?: IDataObject,
-): Promise<IDataObject | IDataObject[]> {
+): Promise<IDataObject> {
 	const { baseUrl } = await this.getCredentials<{ baseUrl: string }>('netHuntApi');
 	const options: IHttpRequestOptions = {
 		method,
 		url: `${baseUrl.replace(/\/+$/, '')}${path}`,
 		qs,
-		// NetHunt takes several field names as a repeated parameter.
-		arrayFormat: 'repeat',
 		json: true,
 		...(body ? { body } : {}),
 	};
@@ -36,26 +39,49 @@ export async function netHuntRequest(
 	}
 }
 
-export async function netHuntList(
+/** Where each kind of list says how to go on, and where it wants to hear it. */
+const NEXT = {
+	records: { said: 'nextSince', asked: 'since' },
+	events: { said: 'nextCursor', asked: 'cursor' },
+};
+
+/** Reads a list page after page. A page may be empty and still not be the last. */
+export async function netHuntPages(
 	this: Context,
+	list: keyof typeof NEXT,
 	path: string,
-	qs: IDataObject = {},
+	qs: IDataObject,
 ): Promise<IDataObject[]> {
-	const answer = await netHuntRequest.call(this, 'GET', path, qs);
-	return Array.isArray(answer) ? answer : [answer];
+	const { said, asked } = NEXT[list];
+	const found: IDataObject[] = [];
+	let page: IDataObject = {};
+	do {
+		const position = page[said] ? { [asked]: page[said] } : {};
+		page = await netHuntRequest.call(this, 'GET', path, { ...qs, ...position });
+		found.push(...(page[list] as IDataObject[]));
+	} while (page[said]);
+	return found;
 }
 
-/** An id as part of an address, whatever characters it holds. */
-export const inPath = (id: string) => encodeURIComponent(id);
+/** An address inside a folder, whatever characters its parts hold. */
+export const inFolder = (folderId: string, ...rest: string[]) =>
+	['/folders', folderId, ...rest]
+		.map((part, at) => (at ? encodeURIComponent(part) : part))
+		.join('/');
+
+export async function readFields(this: Context, folderId: string): Promise<Field[]> {
+	const folder = await netHuntRequest.call(this, 'GET', inFolder(folderId));
+	return folder.fields as unknown as Field[];
+}
 
 export async function getFolders(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
-	const folders = await netHuntList.call(this, '/triggers/readable-folder');
+	const folders = (await netHuntRequest.call(this, 'GET', '/folders')) as unknown as IDataObject[];
 	return folders.map(({ id, name }) => ({ name: String(name), value: String(id) }));
 }
 
 export async function getFields(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 	const folderId = this.getCurrentNodeParameter('folderId') as string;
 	if (!folderId) return [];
-	const fields = await netHuntList.call(this, `/triggers/folder-field/${inPath(folderId)}`);
-	return fields.map(({ name }) => ({ name: String(name), value: String(name) }));
+	const fields = await readFields.call(this, folderId);
+	return fields.map(({ name }) => ({ name, value: name }));
 }

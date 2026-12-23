@@ -126,13 +126,12 @@ def test_amounts(value: object, amount: str | None) -> None:
     ("value", "expected"),
     [
         ("2026-12-25", date(2026, 12, 25)),
-        ("2026-12-24T22:00:00.000Z", date(2026, 12, 25)),  # midnight in Kyiv
         ("25.12.2026", None),
         (None, None),
     ],
 )
 def test_dates(value: str | None, expected: date | None) -> None:
-    assert day(value, KYIV) == expected
+    assert day(value) == expected
 
 
 def test_a_field_with_several_values() -> None:

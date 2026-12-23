@@ -15,7 +15,8 @@ const fieldValue: INodeProperties = {
 	name: 'value',
 	type: 'string',
 	default: '',
-	description: 'Add the same field again to give it one more value',
+	description:
+		'A date as 2026-12-31, a linked record as its ID. A field that holds several values can be added several times.',
 };
 
 export const folder: INodeProperties = {
@@ -60,8 +61,20 @@ export const properties: INodeProperties[] = [
 		options: [
 			{ name: 'Create', value: 'create', action: 'Create a record' },
 			{ name: 'Delete', value: 'delete', action: 'Delete a record' },
+			{
+				name: 'Find',
+				value: 'find',
+				action: 'Find records by a field',
+				description:
+					'Records with a certain value in a field. A phone matches however it is written.',
+			},
 			{ name: 'Get', value: 'get', action: 'Get a record' },
-			{ name: 'Search', value: 'search', action: 'Search for records' },
+			{
+				name: 'Search',
+				value: 'search',
+				action: 'Search for records by text',
+				description: 'The best matches among all the fields first, up to 100',
+			},
 			{ name: 'Update', value: 'update', action: 'Update a record' },
 		],
 		default: 'create',
@@ -87,12 +100,7 @@ export const properties: INodeProperties[] = [
 		],
 		default: 'getAll',
 	},
-	{
-		...folder,
-		displayOptions: {
-			show: { resource: ['record'], operation: ['create', 'get', 'search', 'update'] },
-		},
-	},
+	{ ...folder, displayOptions: { show: { resource: ['record', 'comment', 'callLog'] } } },
 	{ ...folder, displayOptions: { show: { resource: ['folder'], operation: ['getFields'] } } },
 	{
 		...recordId,
@@ -100,34 +108,36 @@ export const properties: INodeProperties[] = [
 	},
 	{ ...recordId, displayOptions: { show: { resource: ['comment', 'callLog'] } } },
 	{
-		displayName: 'Query',
-		name: 'query',
+		...fieldName,
+		name: 'fieldName',
+		required: true,
+		displayOptions: { show: { resource: ['record'], operation: ['find'] } },
+	},
+	{
+		displayName: 'Value',
+		name: 'value',
 		type: 'string',
 		default: '',
 		required: true,
-		placeholder: 'e.g. Name:Doe',
-		description:
-			'Uses NetHunt\'s <a href="https://help.nethunt.com/en/articles/2534596-how-to-use-advanced-search">advanced search</a> syntax',
+		description: 'What the field has to hold: a date as 2026-12-31, a linked record as its ID',
+		displayOptions: { show: { resource: ['record'], operation: ['find'] } },
+	},
+	{
+		displayName: 'Text',
+		name: 'text',
+		type: 'string',
+		default: '',
+		required: true,
 		displayOptions: { show: { resource: ['record'], operation: ['search'] } },
 	},
 	{
 		displayName: 'Limit',
 		name: 'limit',
 		type: 'number',
-		typeOptions: { minValue: 1 },
+		typeOptions: { minValue: 1, maxValue: 1000 },
 		default: 50,
 		description: 'Max number of results to return',
-		displayOptions: { show: { resource: ['record'], operation: ['search'] } },
-	},
-	{
-		displayName: 'Time Zone',
-		name: 'timeZone',
-		type: 'string',
-		default: '={{ $now.zoneName }}',
-		required: true,
-		placeholder: 'e.g. Europe/Kyiv',
-		description: 'How NetHunt should read the dates in the fields',
-		displayOptions: { show: { resource: ['record'], operation: ['create'] } },
+		displayOptions: { show: { resource: ['record'], operation: ['find', 'search'] } },
 	},
 	{
 		displayName: 'Fields',
@@ -136,38 +146,9 @@ export const properties: INodeProperties[] = [
 		typeOptions: { multipleValues: true },
 		placeholder: 'Add Field',
 		default: {},
-		displayOptions: { show: { resource: ['record'], operation: ['create'] } },
+		description: 'When a record is updated, an empty value clears the field',
+		displayOptions: { show: { resource: ['record'], operation: ['create', 'update'] } },
 		options: [{ displayName: 'Field', name: 'field', values: [fieldName, fieldValue] }],
-	},
-	{
-		displayName: 'Changes',
-		name: 'changes',
-		type: 'fixedCollection',
-		typeOptions: { multipleValues: true },
-		placeholder: 'Add Change',
-		default: {},
-		displayOptions: { show: { resource: ['record'], operation: ['update'] } },
-		options: [
-			{
-				displayName: 'Change',
-				name: 'change',
-				values: [
-					fieldName,
-					{
-						displayName: 'Change',
-						name: 'change',
-						type: 'options',
-						options: [
-							{ name: 'Add a Value', value: 'add' },
-							{ name: 'Remove a Value', value: 'remove' },
-							{ name: 'Replace All Values', value: 'replace' },
-						],
-						default: 'replace',
-					},
-					fieldValue,
-				],
-			},
-		],
 	},
 	{
 		displayName: 'Text',
@@ -187,7 +168,7 @@ export const properties: INodeProperties[] = [
 		displayOptions: { show: { resource: ['callLog'] } },
 		options: [
 			{
-				displayName: 'Duration (Minutes)',
+				displayName: 'Duration (Seconds)',
 				name: 'duration',
 				type: 'number',
 				typeOptions: { minValue: 0 },

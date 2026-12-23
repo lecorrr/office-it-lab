@@ -1,8 +1,9 @@
 """Writes the website form as a scenario for Make, with the same names as in the company's files.
 
 Run it after a change: uv run python makecom/build_scenario.py
-For a real workspace: uv run python makecom/build_scenario.py --folder ID --out lead-form.json,
-where ID is the contacts folder's in the list that `officeit crm folders` prints.
+For a real workspace: uv run python makecom/build_scenario.py --folder ID --manager EMAIL
+--out out/lead-form.json, where ID is the contacts folder's in the list that `officeit crm folders`
+prints, and EMAIL belongs to the NetHunt user who takes new leads.
 """
 
 import argparse
@@ -57,7 +58,7 @@ def complete(*, matches: bool) -> dict[str, Any]:
 
 def known(*, matches: bool) -> dict[str, Any]:
     name = "Контакт уже є" if matches else "Контакту ще немає"
-    return condition(name, "id:{{5.data[].recordId}}", r"^id:\S", matches=matches)
+    return condition(name, "id:{{5.data.records[].id}}", r"^id:\S", matches=matches)
 
 
 def nethunt(
@@ -66,19 +67,20 @@ def nethunt(
     x: int,
     y: int,
     path: str,
-    *,
+    body: dict[str, Any],
     query: dict[str, str] | None = None,
-    body: dict[str, Any] | None = None,
     **more: Any,
 ) -> dict[str, Any]:
     """A request that Make stores and repeats when NetHunt does not answer it."""
     mapper: dict[str, Any] = {
-        "url": BASE_URL + path,
+        "url": f"{BASE_URL}/folders/{{{{2.folder}}}}/records{path}",
         "serializeUrl": False,
-        "method": "post" if body else "get",
+        "method": "post",
         "headers": [],
         "qs": [{"name": key, "value": text} for key, text in (query or {}).items()],
-        "bodyType": "raw" if body else "",
+        "bodyType": "raw",
+        "contentType": "application/json",
+        "data": json.dumps(body, ensure_ascii=False),
         "parseResponse": True,
         "timeout": "",
         "shareCookies": False,
@@ -90,20 +92,16 @@ def nethunt(
         "useMtls": False,
         "followAllRedirects": False,
     }
-    if body:
-        content = json.dumps(body, ensure_ascii=False)
-        mapper |= {"contentType": "application/json", "data": content}
     parameters = {"auth": None, "handleErrors": True, "useNewZLibDeCompress": True}
     again = module(number + 20, "builtin:Break", "Try again later", x, y + 150,
                    mapper={"count": "3", "retry": True, "interval": "15"})  # fmt: skip
-    return module(number, "http:ActionSendDataBasicAuth", name, x, y, 3,
+    return module(number, "http:ActionSendDataAPIKeyAuth", name, x, y, 3,
                   parameters=parameters, mapper=mapper, onerror=[again], **more)  # fmt: skip
 
 
 def comment(number: int, name: str, x: int, y: int, record: str, **more: Any) -> dict[str, Any]:
-    path = f"/actions/create-comment/{record}"
     body = {"text": "Заявка з сайту: {{2.message}}"}
-    return nethunt(number, name, x, y, path, body=body, **more)
+    return nethunt(number, name, x, y, f"/{record}/timeline/comments", body, **more)
 
 
 def respond(
@@ -122,12 +120,12 @@ def router(number: int, name: str, x: int, y: int, *routes: list[dict[str, Any]]
     return module(number, "builtin:BasicRouter", name, x, y, mapper=None, routes=flows)
 
 
-def lead_form(folder: str) -> dict[str, Any]:
+def lead_form(folder: str, manager: str, title: str) -> dict[str, Any]:
     phone = CRM.field("contacts", "phone")
     fields = {
-        CRM.field("contacts", "title"): "{{2.name}}",
+        title: "{{2.name}}",
         phone: "{{2.phone}}",
-        CRM.field("contacts", "manager"): "olena.kovalchuk@autolan.example",
+        CRM.field("contacts", "manager"): manager,
         CRM.field("contacts", "source"): "Сайт",
     }
     variables = {
@@ -144,7 +142,7 @@ def lead_form(folder: str) -> dict[str, Any]:
         "scope": "roundtrip",
         "variables": [{"name": key, "value": text} for key, text in variables.items()],
     }
-    enter = {"timeZone": CRM.time_zone, "fields": fields}
+    by_name = {"fieldKeys": "label"}
     flow = [
         module(1, "gateway:CustomWebHook", "Website form", 0, 300,
                parameters={"hook": None, "maxResults": 1}),
@@ -153,17 +151,16 @@ def lead_form(folder: str) -> dict[str, Any]:
             respond(4, "Ask to correct", 900, 600, 422, {"errors": [ERROR]},
                     filter=complete(matches=False)),
         ], [
-            nethunt(5, "Find the contact", 900, 0, "/searches/find-record/{{2.folder}}",
-                    query={"query": f"{phone}:{{{{2.phone}}}}", "limit": "1"},
-                    filter=complete(matches=True)),
+            nethunt(5, "Find the contact", 900, 0, "/filter", {"filter": {phone: "{{2.phone}}"}},
+                    {**by_name, "limit": "1"}, filter=complete(matches=True)),
             router(6, "Is it known", 1200, 0, [
-                comment(7, "Note the request", 1500, -300, "{{5.data[].recordId}}",
+                comment(7, "Note the request", 1500, -300, "{{5.data.records[].id}}",
                         filter=known(matches=True)),
                 respond(8, "Known client", 1800, -300, 200, {"status": "known"}),
             ], [
-                nethunt(9, "Create the contact", 1500, 150, "/actions/create-record/{{2.folder}}",
-                        body=enter, filter=known(matches=False)),
-                comment(10, "Note the first request", 1800, 150, "{{9.data.recordId}}"),
+                nethunt(9, "Create the contact", 1500, 150, "", {"fields": fields}, by_name,
+                        filter=known(matches=False)),
+                comment(10, "Note the first request", 1800, 150, "{{9.data.id}}"),
                 respond(11, "New client", 2100, 150, 201, {"status": "created"}),
             ]),
         ]),
@@ -191,9 +188,13 @@ def lead_form(folder: str) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--folder", default=folder_id("contacts"), help="id of the contacts folder")
+    parser.add_argument("--manager", default="olena.kovalchuk@autolan.example")
+    name = CRM.field("contacts", "title")
+    parser.add_argument("--title", default=name, help="what the workspace calls a record's name")
     parser.add_argument("--out", type=Path, default=OUT)
     options = parser.parse_args()
-    text = json.dumps(lead_form(options.folder), ensure_ascii=False, indent=2) + "\n"
+    scenario = lead_form(options.folder, options.manager, options.title)
+    text = json.dumps(scenario, ensure_ascii=False, indent=2) + "\n"
     options.out.parent.mkdir(parents=True, exist_ok=True)
     options.out.write_text(text, encoding="utf-8")
 

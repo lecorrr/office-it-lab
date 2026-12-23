@@ -11,7 +11,7 @@ import pytest
 
 from officeit.adapters.nethunt import BASE_URL
 from officeit.core.company import Company
-from officeit.fakes.world import EMAIL, NETHUNT_KEY, World, serving
+from officeit.fakes.world import NETHUNT_KEY, World, serving
 from tests.conftest import ROOT
 from tests.makecom.scenario import Answer, Scenario
 
@@ -43,7 +43,9 @@ def form(company: Company) -> Iterator[Form]:
     world.populate()
     with (
         serving(world.app()) as url,
-        httpx.Client(base_url=f"{url}/nethunt", auth=(EMAIL, NETHUNT_KEY)) as client,
+        httpx.Client(
+            base_url=f"{url}/nethunt", headers={"Authorization": f"Bearer {NETHUNT_KEY}"}
+        ) as client,
     ):
         yield Form(Scenario(BLUEPRINT, client, BASE_URL), world)
 

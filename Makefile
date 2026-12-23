@@ -1,5 +1,6 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format check test test-desk eval demo env up desk remote n8n down logs node live
+.PHONY: help install format check test test-desk eval demo env up desk remote n8n down logs node \
+	live-keys live live-bot live-form
 
 # A global PYTHONPATH, such as the one a sourced ROS 2 setup sets, would put its packages and
 # pytest plugins ahead of the virtual environment's.
@@ -29,7 +30,10 @@ help:
 	@echo "node      lint, build and test the NetHunt node for n8n (needs Node 22.18 or later)"
 	@echo "test-desk check the assumptions about GLPI on the one that make desk started"
 	@echo "eval      measure how often requests get the right topic, from words and from a model"
-	@echo "live      check the assumptions against the real NetHunt and Finmap (needs their keys)"
+	@echo "live-keys ask for the keys to real accounts and keep them in .env.live"
+	@echo "live      set up the real NetHunt and Finmap and check everything assumed about them"
+	@echo "live-bot  one request for help through the real Telegram, with you on the phone"
+	@echo "live-form three leads through the form in Make"
 
 install:
 	uv sync --locked
@@ -109,5 +113,14 @@ test-desk:
 		GLPI_TEST_AGENT_PASSWORD="$$(sed -n 's/^OFFICEIT_GLPI_AGENT_PASSWORD=//p' .env)" \
 		uv run pytest tests/contract/test_glpi.py
 
+live-keys:
+	@uv run python -m tests.live.keys
+
 live:
-	uv run pytest -m live tests/contract
+	uv run pytest -m live tests/contract --tb=short -W default
+
+live-bot:
+	@uv run python -m tests.live.bot
+
+live-form:
+	@uv run python -m tests.live.form

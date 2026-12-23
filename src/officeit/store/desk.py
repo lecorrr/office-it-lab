@@ -125,25 +125,6 @@ class DeskStore:
         )
         return _all(rows)
 
-    def mark(self, name: str) -> str | None:
-        """Where a stream of changes was read to."""
-        row = self._db.row("SELECT value FROM marks WHERE name = :name", name=name)
-        return row["value"] if row else None
-
-    def set_mark(self, name: str, value: str) -> None:
-        self._db.run(
-            "INSERT INTO marks VALUES (:name, :value)"
-            " ON CONFLICT (name) DO UPDATE SET value = excluded.value",
-            name=name,
-            value=value,
-        )
-
-    def take_mark(self, name: str) -> str | None:
-        with self._db.transaction():
-            value = self.mark(name)
-            self._db.run("DELETE FROM marks WHERE name = :name", name=name)
-        return value
-
 
 def _all(rows: Iterable[Any]) -> list[KnownTicket]:
     return [_known(row) for row in rows]

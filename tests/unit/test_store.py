@@ -6,6 +6,7 @@ import pytest
 
 from officeit.errors import ConfigError
 from officeit.store.db import _MIGRATIONS, Database, moment, stamp
+from officeit.store.usage import UsageStore
 
 
 def _tasks(db: Database) -> int:
@@ -60,11 +61,15 @@ def test_an_older_database_is_brought_up_to_date(
             "INSERT INTO tickets (id, title, topic, status, opened_at)"
             " VALUES (1, 'x', 'Інтернет', 1, '2026')"
         )
+        db.run("INSERT INTO api_calls VALUES ('NetHunt', '2026-12', 700)")
         db.close()
     db = Database(path)
     row = db.row("SELECT * FROM tickets")
     assert row is not None
     assert row["first_topic"] == "Інтернет", "nobody is said to have corrected it"
+    today = datetime(2026, 12, 23, tzinfo=UTC)
+    UsageStore(db).add("NetHunt", today)
+    assert UsageStore(db).this_week("NetHunt", today) == 1, "a month's count is no week's"
     db.close()
 
 

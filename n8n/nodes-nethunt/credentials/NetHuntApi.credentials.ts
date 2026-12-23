@@ -13,32 +13,25 @@ export class NetHuntApi implements ICredentialType {
 
 	icon: Icon = { light: 'file:../icons/nethunt.svg', dark: 'file:../icons/nethunt.dark.svg' };
 
-	documentationUrl = 'https://help.nethunt.com/en/articles/4260105-where-to-get-nethunt-api-key';
+	documentationUrl = 'https://nethunt.com/api/docs';
 
 	properties: INodeProperties[] = [
 		{
-			displayName: 'Email',
-			name: 'email',
-			type: 'string',
-			placeholder: 'name@email.com',
-			default: '',
-			required: true,
-			description: 'The email address you sign in to NetHunt with',
-		},
-		{
-			displayName: 'API Key',
-			name: 'apiKey',
+			displayName: 'API Token',
+			name: 'apiToken',
 			type: 'string',
 			typeOptions: { password: true },
+			placeholder: 'nh_live_…',
 			default: '',
 			required: true,
-			description: 'Found in NetHunt under Settings, in the API key section',
+			description:
+				'Made in NetHunt under Settings, API & MCP. Keys for Zapier and Make do not fit.',
 		},
 		{
 			displayName: 'Base URL',
 			name: 'baseUrl',
 			type: 'string',
-			default: 'https://nethunt.com/api/v1/zapier',
+			default: 'https://nethunt.com/api/v2',
 			required: true,
 			description: 'Change it only to test against a stand-in for NetHunt',
 		},
@@ -46,18 +39,10 @@ export class NetHuntApi implements ICredentialType {
 
 	authenticate: IAuthenticateGeneric = {
 		type: 'generic',
-		properties: {
-			auth: {
-				username: '={{$credentials.email}}',
-				password: '={{$credentials.apiKey}}',
-			},
-		},
+		properties: { headers: { Authorization: '=Bearer {{$credentials.apiToken}}' } },
 	};
 
 	test: ICredentialTestRequest = {
-		request: {
-			baseURL: '={{$credentials.baseUrl}}',
-			url: '/triggers/auth-test',
-		},
+		request: { baseURL: '={{$credentials.baseUrl}}', url: '/folders' },
 	};
 }

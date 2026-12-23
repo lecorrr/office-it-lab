@@ -6,6 +6,7 @@ from officeit.store.crm import CrmStore
 from officeit.store.db import Database
 from officeit.store.desk import DeskStore, KnownTicket
 from officeit.store.jobs import Job, JobStore
+from officeit.store.marks import MarkStore
 from officeit.store.money import AppliedPayment, MoneyStore, Plan
 from officeit.store.usage import NoticeStore, UsageStore
 
@@ -20,6 +21,7 @@ __all__ = [
     "Job",
     "JobStore",
     "KnownTicket",
+    "MarkStore",
     "MoneyStore",
     "NoticeStore",
     "Plan",
@@ -39,4 +41,5 @@ class Store:
         self.access = AccessStore(db)
         self.desk = DeskStore(db)
         self.usage = UsageStore(db)
+        self.marks = MarkStore(db)
         self.notices = NoticeStore(db)

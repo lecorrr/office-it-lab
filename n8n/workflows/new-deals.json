@@ -31,12 +31,34 @@
       }
     },
     {
+      "id": "get-the-company",
+      "name": "Get the company",
+      "type": "n8n-nodes-nethunt.netHunt",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "get",
+        "folderId": "1701cfb023a18b1534d60983",
+        "recordId": "={{ $json.fields['Компанія'] }}"
+      },
+      "credentials": {
+        "netHuntApi": {
+          "id": "NetHuntCredent01",
+          "name": "NetHunt"
+        }
+      }
+    },
+    {
       "id": "tell-the-sales-chat",
       "name": "Tell the sales chat",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        220,
+        440,
         0
       ],
       "parameters": {
@@ -44,7 +66,7 @@
         "url": "={{ $env.OFFICEIT_TELEGRAM_URL }}/bot{{ $env.OFFICEIT_TELEGRAM_BOT_TOKEN }}/sendMessage",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ chat_id: $env.OFFICEIT_TELEGRAM_CHAT_ID, text: 'Нова угода: ' + $json.fields['Name'] + ' (' + $json.fields['Компанія'] + ')' }) }}",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $env.OFFICEIT_TELEGRAM_CHAT_ID, text: 'Нова угода: ' + $('New deal').item.json.fields['Name'] + ' (' + $json.fields['Name'] + ')' }) }}",
         "options": {}
       },
       "retryOnFail": true,
@@ -54,6 +76,17 @@
   ],
   "connections": {
     "New deal": {
+      "main": [
+        [
+          {
+            "node": "Get the company",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get the company": {
       "main": [
         [
           {

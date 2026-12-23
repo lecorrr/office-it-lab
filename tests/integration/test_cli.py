@@ -48,9 +48,18 @@ def test_the_plan_can_look_ahead(run: Run) -> None:
 def test_the_crm_commands(run: Run, lab: Lab, tmp_path: Path) -> None:
     assert run("crm", "check").exit_code == 0
     assert f"{folder_id('contacts')}  Контакти" in run("crm", "folders").output
-    lab.world.nethunt.folders[0].fields.remove("ЄДРПОУ")
+    lab.world.nethunt.drop_field("Компанії", "ЄДРПОУ")
     broken = run("crm", "check")
     assert (broken.exit_code, "ПОМИЛКА  Компанії / ЄДРПОУ" in broken.output) == (1, True)
+    assert run("crm", "plan").output == "«Компанії»: додати поле «ЄДРПОУ» (Текст)\n"
+    assert run("crm", "apply").output == "«Компанії»: додати поле «ЄДРПОУ» (Текст)\n"
+    assert "створювати нічого" in run("crm", "apply").output
+    assert "створювати нічого" in run("crm", "plan").output
+    assert run("crm", "check").exit_code == 0
+    lab.world.nethunt.drop_field("Компанії", "ЄДРПОУ")
+    lab.world.nethunt.reserved = {"ЄДРПОУ"}
+    refused = run("crm", "apply")
+    assert (refused.exit_code, "ВІДМОВА: NetHunt: POST" in refused.output) == (1, True)
     assert "Угоди: 8" in run("crm", "refresh").output
     assert "дублікат: Контакти / Гнатюк Віктор" in run("crm", "audit").output
     guide = tmp_path / "guide.md"
@@ -75,6 +84,17 @@ def test_the_money_commands(run: Run, lab: Lab) -> None:
     done = run("money", "assign", payment, lab.record_id("deals", "Підбір п'яти фургонів"))
     assert "лишилося 0.00 грн" in done.output or "лишилося 0 грн" in done.output
     assert run("money", "review").output == ""
+
+
+def test_finmap_is_prepared_as_far_as_its_api_allows(run: Run, lab: Lab) -> None:
+    assert run("money", "setup").output == "У Finmap є рахунок і категорії з finance.yaml\n"
+    lab.world.finmap.categories.pop("Перевезення")
+    lab.world.finmap.accounts.clear()
+    lacking = run("money", "setup")
+    assert "створити категорію доходів «Перевезення»" in lacking.output
+    assert "рахунку «Розрахунковий рахунок» немає" in lacking.output
+    assert lacking.exit_code == 1
+    assert "Перевезення" in lab.world.finmap.categories
 
 
 def test_the_status_names_what_needs_attention(run: Run, lab: Lab) -> None:
@@ -108,7 +128,10 @@ def test_the_long_running_commands_start(
 def test_the_credentials_for_n8n(run: Run, lab: Lab) -> None:
     lab.office.settings.lead_token = SecretStr("lead")
     nethunt, lead = json.loads(run("n8n-credentials").output)
-    assert nethunt["data"]["baseUrl"] == lab.office.settings.nethunt_url
+    assert nethunt["data"] == {
+        "apiToken": "fake-nethunt-key",
+        "baseUrl": lab.office.settings.nethunt_url,
+    }
     assert lead["data"] == {"name": "X-Lead-Token", "value": "lead"}
 
 

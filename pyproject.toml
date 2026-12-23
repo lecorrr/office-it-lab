@@ -68,6 +68,7 @@ extend-immutable-calls = ["typer.Option", "typer.Argument"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S104", "S105", "S106", "S603", "S607", "C901", "PLR0912", "PLR0913"]
+"tests/live/**" = ["T20"]
 "src/officeit/cli.py" = ["T20"]
 "src/officeit/demo.py" = ["T20"]
 "n8n/**" = ["INP001"]
@@ -85,7 +86,7 @@ init_typed = true
 warn_required_dynamic_aliases = true
 
 [tool.pytest.ini_options]
-# The live tests touch a real NetHunt workspace and a real Finmap company: `make live`.
+# The live tests use a real NetHunt workspace and a real Finmap company: `make live`.
 addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-ra",
            "-m", "not live"]
 testpaths = ["tests"]

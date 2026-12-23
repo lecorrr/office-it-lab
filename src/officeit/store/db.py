@@ -153,6 +153,10 @@ _MIGRATIONS = (
     ALTER TABLE tickets ADD COLUMN first_topic TEXT NOT NULL DEFAULT '';
     UPDATE tickets SET first_topic = topic;
     """,
+    """
+    DELETE FROM api_calls;  -- counted by the month until now
+    ALTER TABLE api_calls RENAME COLUMN month TO week;
+    """,
 )
 
 
