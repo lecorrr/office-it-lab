@@ -17,7 +17,8 @@ param(
     [switch]$Apply,
     # Не перепитувати, чи це той комп'ютер.
     [switch]$Yes,
-    [string]$StandardFile = (Join-Path $PSScriptRoot 'standard.json')
+    # Інший стандарт, а не той, що лежить поруч.
+    [string]$StandardFile
 )
 
 Set-StrictMode -Version 3.0
@@ -27,12 +28,16 @@ $ProgressPreference = 'SilentlyContinue'  # індикатор завантаж�
 # Групи впізнаємо за номерами: їхні назви залежать від мови Windows.
 $Administrators = 'S-1-5-32-544'
 $Users = 'S-1-5-32-545'
-$Uninstall = 'Microsoft\Windows\CurrentVersion\Uninstall\*'
+$Uninstall = 'Microsoft\Windows\CurrentVersion\Uninstall'
 $ScreenPolicy = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 $UpdatePolicy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
 $AgentSettings = 'HKLM:\SOFTWARE\GLPI-Agent'
 $RustDesk = Join-Path $env:ProgramFiles 'RustDesk\rustdesk.exe'
+# Тихий інсталятор інколи все ж показує вікно, якого ніхто не бачить, і чекає на відповідь.
+$InstallLimitMin = 15
 
+# Саме тут, а не в param: там Windows PowerShell, запущений із -File, ще не знає $PSScriptRoot.
+if (-not $StandardFile) { $StandardFile = Join-Path $PSScriptRoot 'standard.json' }
 $standard = Get-Content -Path $StandardFile -Raw -Encoding UTF8 | ConvertFrom-Json
 # Те, що треба записати, бо вдруге його не побачити.
 $notes = New-Object System.Collections.Generic.List[string]
@@ -49,9 +54,10 @@ function Write-RegistryValue([string]$Path, [string]$Name, $Value) {
 
 function Get-InstalledName {
     $places = "HKLM:\SOFTWARE\$Uninstall", "HKLM:\SOFTWARE\WOW6432Node\$Uninstall", "HKCU:\SOFTWARE\$Uninstall"
-    Get-ItemProperty -Path $places -ErrorAction SilentlyContinue |
-        Where-Object { $_.PSObject.Properties['DisplayName'] } |
-        ForEach-Object { [string]$_.DisplayName }
+    # Не Get-ItemProperty: вона читає всі значення, і через одне зіпсоване не віддає решти.
+    Get-ChildItem -Path $places -ErrorAction SilentlyContinue |
+        ForEach-Object { [string]$_.GetValue('DisplayName') } |
+        Where-Object { $_ }
 }
 
 function Find-MissingProgram {
@@ -62,6 +68,18 @@ function Find-MissingProgram {
     }
 }
 
+function Invoke-Installer([string]$Command, [string[]]$Arguments) {
+    $said = Join-Path $env:TEMP 'set-workstation.log'
+    $process = Start-Process -FilePath $Command -ArgumentList $Arguments -NoNewWindow -PassThru -RedirectStandardOutput $said
+    $null = $process.Handle  # інакше Windows PowerShell потім не знає коду завершення
+    if (-not $process.WaitForExit($InstallLimitMin * 60000)) {
+        taskkill.exe /PID $process.Id /T /F | Out-Null
+        throw "не завершилося за $InstallLimitMin хв, встановіть вручну"
+    }
+    Remove-Item -Path $said -ErrorAction SilentlyContinue
+    $process.ExitCode
+}
+
 function Install-Program($Program) {
     if ($Program.PSObject.Properties['url']) {
         Install-Download -Program $Program
@@ -70,9 +88,9 @@ function Install-Program($Program) {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
         throw 'немає winget, оновіть «Інсталятор програм» у Microsoft Store'
     }
-    winget install --id $Program.id --exact --silent --scope machine --disable-interactivity `
-        --accept-package-agreements --accept-source-agreements | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw ('winget: код 0x{0:X8}' -f $LASTEXITCODE) }
+    $code = Invoke-Installer -Command 'winget' -Arguments 'install', '--id', $Program.id, '--exact', '--silent',
+        '--scope', 'machine', '--disable-interactivity', '--accept-package-agreements', '--accept-source-agreements'
+    if ($code -ne 0) { throw ('winget: код 0x{0:X8}' -f $code) }
 }
 
 function Install-Download($Program) {
@@ -81,10 +99,9 @@ function Install-Download($Program) {
         Invoke-WebRequest -Uri $Program.url -OutFile $file -UseBasicParsing
         $hash = (Get-FileHash -Path $file -Algorithm SHA256).Hash
         if ($hash -ne $Program.sha256) { throw "завантажено не той файл: його SHA-256 $hash" }
-        $installer = Start-Process -FilePath msiexec.exe -Wait -PassThru `
-            -ArgumentList '/i', "`"$file`"", '/qn', '/norestart'
+        $code = Invoke-Installer -Command 'msiexec.exe' -Arguments '/i', "`"$file`"", '/qn', '/norestart'
         # 3010: встановлено, треба перезавантажити.
-        if ($installer.ExitCode -notin 0, 3010) { throw "msiexec: код $($installer.ExitCode)" }
+        if ($code -notin 0, 3010) { throw "msiexec: код $code" }
     }
     finally {
         Remove-Item -Path $file -ErrorAction SilentlyContinue
@@ -126,8 +143,10 @@ function Add-Person {
 }
 
 function Test-IsAdministrator([string]$Login) {
-    $members = Get-LocalGroupMember -SID $Administrators
-    [bool]($members | Where-Object { $_.Name -eq "$env:COMPUTERNAME\$Login" })
+    # Не Get-LocalGroupMember: вона відмовляє, коли в групі є вже вилучений обліковий запис.
+    $members = net.exe localgroup (Get-LocalGroup -SID $Administrators).Name
+    if ($LASTEXITCODE -ne 0) { throw "net localgroup: код $LASTEXITCODE" }
+    $members -contains $Login
 }
 
 function Test-Encryption {
@@ -180,15 +199,6 @@ function Test-RustDesk {
 # Test повертає, що не так, або нічого, а виняток означає, що виправити це звідси не можна.
 # Без Fix це справа людини. Installed каже, чи є взагалі що перевіряти.
 $rules = @(
-    @{
-        Name = "Назва комп'ютера"
-        Test = { if ($env:COMPUTERNAME -ne $standard.computer) { "зараз $env:COMPUTERNAME, а має бути $($standard.computer)" } }
-        Fix  = {
-            Rename-Computer -NewName $standard.computer -Force -WarningAction SilentlyContinue
-            $notes.Add("Нову назву $($standard.computer) комп'ютер отримає після перезавантаження.")
-        }
-        Late = $true
-    }
     @{
         Name = 'Версія Windows'
         Test = {
@@ -250,7 +260,8 @@ $rules = @(
             if (-not $seconds) { return 'не вмикається саме' }
             if ($seconds -gt $standard.screen_lock_min * 60) { "аж через $($seconds / 60) хв" }
         }
-        Fix  = { Write-RegistryValue $ScreenPolicy 'InactivityTimeoutSecs' ($standard.screen_lock_min * 60) }
+        # [int], бо новіший PowerShell читає з файлу довгі числа, а така довжина тут не діє.
+        Fix  = { Write-RegistryValue $ScreenPolicy 'InactivityTimeoutSecs' ([int]($standard.screen_lock_min * 60)) }
     }
     @{
         Name = 'Агент GLPI'
@@ -281,6 +292,16 @@ $rules = @(
         Name = 'Шифрування диска'
         Test = { Test-Encryption }
         Fix  = { Enable-Encryption }
+    }
+    # Остання, бо потім до перезавантаження Windows живе з двома назвами.
+    @{
+        Name = "Назва комп'ютера"
+        Test = { if ($env:COMPUTERNAME -ne $standard.computer) { "зараз $env:COMPUTERNAME, а має бути $($standard.computer)" } }
+        Fix  = {
+            Rename-Computer -NewName $standard.computer -Force -WarningAction SilentlyContinue
+            $notes.Add("Нову назву $($standard.computer) комп'ютер отримає після перезавантаження.")
+        }
+        Late = $true
     }
 )
 

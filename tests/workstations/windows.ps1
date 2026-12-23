@@ -21,10 +21,11 @@ function Get-Trouble([string[]]$Said) {
     }
 }
 
-Write-Host '== Look'
-$said = @(& $setup)
+Write-Host '== Look, started the way the guide says'
+$said = @(powershell.exe -ExecutionPolicy Bypass -File $setup)
 $said | Write-Host
 if ($LASTEXITCODE -ne 1) { throw "a new computer cannot be up to the standard, got $LASTEXITCODE" }
+if (-not ($said -match $standard.computer)) { throw 'the script has stopped before the first rule' }
 if (Get-LocalUser | Where-Object Name -EQ $standard.login) { throw 'looking has changed something' }
 
 Write-Host '== Set up'
@@ -32,8 +33,8 @@ $said = @(& $setup -Apply -Yes)
 $said | Write-Host
 $trouble = Get-Trouble $said
 if ($trouble) { throw "not set up: $($trouble -join ', ')" }
-$member = "$env:COMPUTERNAME\$($standard.login)"
-if ($member -notin (Get-LocalGroupMember -SID 'S-1-5-32-545').Name) { throw "$member is not a user" }
+$users = net.exe localgroup (Get-LocalGroup -SID 'S-1-5-32-545').Name
+if ($standard.login -notin $users) { throw "$($standard.login) is not a user" }
 if (-not ($said -match 'Перший пароль Windows')) { throw 'the first password was not shown' }
 
 Write-Host '== Look again'

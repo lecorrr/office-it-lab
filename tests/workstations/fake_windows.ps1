@@ -14,15 +14,15 @@ function whoami.exe { if ($Pc.elevated) { 'Mandatory Label\High Mandatory Level 
 function Get-CimInstance { [pscustomobject]@{ BuildNumber = "$($Pc.build)" } }
 function Rename-Computer { param($NewName, [switch]$Force) $Pc.new_name = $NewName }
 
-function Get-ItemProperty {
+# The list of installed programs. Some entries have no name at all, as in every real registry.
+function Get-ChildItem {
     param($Path)
-    if (@($Path)[0] -like '*Uninstall*') {
-        # Some entries have no name at all, as in every real registry.
-        [pscustomobject]@{ UninstallString = 'x' }
-        foreach ($name in $Pc.programs) { [pscustomobject]@{ DisplayName = $name } }
+    foreach ($name in @($null) + $Pc.programs) {
+        $entry = [pscustomobject]@{ DisplayName = $name }
+        $entry | Add-Member -PassThru -MemberType ScriptMethod -Name GetValue -Value { param($Value) $this.$Value }
     }
-    elseif ($Pc.registry.ContainsKey($Path)) { [pscustomobject]$Pc.registry[$Path] }
 }
+function Get-ItemProperty { param($Path) if ($Pc.registry.ContainsKey($Path)) { [pscustomobject]$Pc.registry[$Path] } }
 function Set-ItemProperty { param($Path, $Name, $Value) $Pc.registry[$Path][$Name] = $Value }
 function Remove-ItemProperty { param($Path, $Name) $Pc.registry[$Path].Remove($Name) }
 function New-Item { param($Path, [switch]$Force) $Pc.registry[$Path] = @{} }
@@ -32,26 +32,43 @@ function Test-Path {
     else { Microsoft.PowerShell.Management\Test-Path $Path }
 }
 
-if ($Pc.winget) {
-    function winget {
-        $id = $args[$args.IndexOf('--id') + 1]
-        $global:LASTEXITCODE = if ($Pc.winget.ContainsKey($id)) { 0 } else { -1978335212 }
-        if ($LASTEXITCODE -eq 0) { $Pc.programs += $Pc.winget[$id] }
-    }
-}
+if ($Pc.winget) { function winget { throw 'winget has to be started with a time limit' } }
 function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) Set-Content $OutFile $Pc.downloads[$Uri] -NoNewline }
 function Start-Process {
-    param($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru)
-    $Pc.programs += Get-Content $ArgumentList[1].Trim('"')
-    [pscustomobject]@{ ExitCode = 3010 }
+    param($FilePath, $ArgumentList, [switch]$NoNewWindow, [switch]$PassThru, $RedirectStandardOutput)
+    Set-Content $RedirectStandardOutput 'Progress: 100%'
+    $process = [pscustomobject]@{ Id = 4321; Handle = 1; ExitCode = 0; Done = $true }
+    if ($FilePath -eq 'winget') {
+        $id = $ArgumentList[$ArgumentList.IndexOf('--id') + 1]
+        if ($id -eq $Pc.hangs) { $process.Done = $false }
+        elseif ($Pc.winget.ContainsKey($id)) { $Pc.programs += $Pc.winget[$id] }
+        else { $process.ExitCode = -1978335212 }
+    }
+    else {
+        $Pc.programs += Get-Content $ArgumentList[1].Trim('"')
+        $process.ExitCode = 3010
+    }
+    $process | Add-Member -PassThru -MemberType ScriptMethod -Name WaitForExit -Value {
+        param($Milliseconds)
+        $Pc.waited_min = $Milliseconds / 60000
+        $this.Done
+    }
 }
+function taskkill.exe { $Pc.killed = $args -join ' ' }
 
 function Get-LocalUser { foreach ($name in $Pc.users) { [pscustomobject]@{ Name = $name } } }
 function New-LocalUser { param($Name, $FullName, $Password) $Pc.users += $Name; $Pc.full_name = $FullName }
 function Add-LocalGroupMember { param($SID, $Member) $Pc.groups[$SID] += $Member }
-function Get-LocalGroupMember { param($SID) foreach ($name in $Pc.groups[$SID]) { [pscustomobject]@{ Name = "$($Pc.name)\$name" } } }
+function Get-LocalGroup { param($SID) [pscustomobject]@{ Name = $SID } }
 function Remove-LocalGroupMember { param($SID, $Member) $Pc.groups[$SID] = @($Pc.groups[$SID] | Where-Object { $_ -ne $Member }) }
-function net.exe { $Pc.must_change_password = $args[1]; $global:LASTEXITCODE = 0 }
+function net.exe {
+    $global:LASTEXITCODE = 0
+    if ($args[0] -eq 'user') { $Pc.must_change_password = $args[1]; return }
+    # The number is what is left of an account that was deleted.
+    "Alias name     $($args[1])", '', 'Members', '', ('-' * 79)
+    $Pc.groups[$args[1]]
+    'S-1-5-21-3623811015-3361044348-30300820-1013', 'The command completed successfully.', ''
+}
 
 function Get-NetFirewallProfile { foreach ($name in 'Domain', 'Private', 'Public') { [pscustomobject]@{ Name = $name; Enabled = $Pc.firewall[$name] } } }
 function Set-NetFirewallProfile { param([switch]$All, $Enabled) foreach ($name in 'Domain', 'Private', 'Public') { $Pc.firewall[$name] = "$Enabled" -eq 'True' } }

@@ -41,6 +41,16 @@ echo "server = http://elsewhere.example" > /etc/glpi-agent/conf.d/office.cfg
 rustdesk --option approve-mode password
 expect "Програми,Права,Брандмауер,Агент GLPI,RustDesk,Шифрування диска"
 
-echo "== Repair it"
+echo "== Repair it while Ubuntu is busy updating itself"
+python3 - <<'PYTHON' &
+import fcntl
+import time
+
+locks = [open(f"/var/lib/{name}", "a") for name in ("dpkg/lock-frontend", "apt/lists/lock")]
+for lock in locks:
+    fcntl.lockf(lock, fcntl.LOCK_EX)
+time.sleep(20)
+PYTHON
+sleep 1
 expect "Шифрування диска" --apply --yes
 echo "The Ubuntu kit works."

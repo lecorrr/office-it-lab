@@ -70,9 +70,20 @@ is_installed() {
     [[ $(dpkg-query --show --showformat='${db:Status-Status}' "$1" 2>/dev/null) == installed ]]
 }
 
+# Нова Ubuntu в перші години оновлюється сама, і apt тим часом зайнятий. Встановлення вміє на це
+# зачекати, а оновлення списків ні.
+update_lists() {
+    for _ in {1..120}; do
+        apt-get update --quiet 2> "$work/apt" && return
+        grep --quiet /lists/lock "$work/apt" || break
+        sleep 5
+    done
+    cat "$work/apt" >&2
+    return 1
+}
 install_packages() {
-    apt-get update --quiet
-    apt-get install --yes --quiet "$@"
+    update_lists
+    apt-get -o DPkg::Lock::Timeout=600 install --yes --quiet "$@"
 }
 
 # check_... друкує, що не так, або нічого. fix_... виправляє; де її немає, це справа людини.

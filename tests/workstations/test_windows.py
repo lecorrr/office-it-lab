@@ -83,6 +83,7 @@ def machine(company: Company, tmp_path: Path) -> Callable[..., Machine]:
             "registry": {SCREEN: {}},
             "users": ["setup"],
             "groups": {ADMINISTRATORS: ["setup"], USERS: []},
+            "hangs": None,
             "firewall": {"Domain": True, "Private": True, "Public": True},
             "antivirus": True,
             "signature_age": 0,
@@ -148,10 +149,12 @@ def test_a_new_laptop_becomes_what_it_should_be(machine: Callable[..., Machine])
         "approve-mode": "click",
     }
     notes = said[said.index("Запишіть:") + 1 :]
-    assert notes[0] == "Нову назву LT-014 комп'ютер отримає після перезавантаження."
-    assert re.fullmatch(r"Перший пароль Windows для maksym\.rudenko: \S{16}-7", notes[1])
-    assert notes[2] == "Ключ відновлення BitLocker {RecoveryPassword}: 111111-222222"
-    assert notes[3] == "RustDesk ID: 348112014"
+    assert re.fullmatch(r"Перший пароль Windows для maksym\.rudenko: \S{16}-7", notes[0])
+    assert notes[1:] == [
+        "Ключ відновлення BitLocker {RecoveryPassword}: 111111-222222",
+        "Нову назву LT-014 комп'ютер отримає після перезавантаження.",
+        "RustDesk ID: 348112014",
+    ]
 
     # The next morning.
     state["name"] = state.pop("new_name")
@@ -207,6 +210,15 @@ def test_what_cannot_be_installed(machine: Callable[..., Machine]) -> None:
     laptop = machine(winget={"Google.Chrome": "Google Chrome"})
     _, said = laptop.run("Apply", "Yes")
     assert "НЕ ТАК    Програми: 7-Zip, Linphone, GLPI Agent: winget: код 0x8A150014" in said
+
+
+def test_an_installer_that_never_ends(machine: Callable[..., Machine]) -> None:
+    laptop = machine(hangs="BelledonneCommunications.Linphone")
+    _, said = laptop.run("Apply", "Yes")
+    assert "НЕ ТАК    Програми: Linphone: не завершилося за 15 хв, встановіть вручну" in said
+    assert laptop.state["waited_min"] == 15
+    assert laptop.state["killed"] == "/PID 4321 /T /F"
+    assert laptop.state["programs"][-2:] == ["GLPI Agent 1.0", "RustDesk"], "the rest is there"
 
 
 def test_a_download_that_is_not_what_was_promised(machine: Callable[..., Machine]) -> None:
