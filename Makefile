@@ -64,7 +64,7 @@ endif
 	$(OFFICEIT) crm refresh
 	$(OFFICEIT) people apply
 
-desk:
+desk: env
 	@sed -i 's|^OFFICEIT_GLPI_URL=$$|OFFICEIT_GLPI_URL=http://127.0.0.1:8835|' .env
 	@$(MAKE) --no-print-directory up
 	$(OFFICEIT) desk laptops
