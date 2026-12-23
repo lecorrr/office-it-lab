@@ -5,7 +5,7 @@
 # pytest plugins ahead of the virtual environment's.
 unexport PYTHONPATH
 # Without Asterisk the call tests are skipped, and with them the code that only they reach.
-COVERAGE_FLOOR = $(if $(shell command -v asterisk),96,90)
+COVERAGE_FLOOR = $(if $(shell command -v asterisk),96,92)
 # GLPI runs with the rest once `make desk` has switched the help desk on.
 DESK = $(shell grep -qs '^OFFICEIT_GLPI_URL=http://127.0.0.1:8835$$' .env && echo --profile desk)
 STACK = docker compose --profile demo $(DESK)
