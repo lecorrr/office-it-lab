@@ -19,7 +19,7 @@ OUT = ROOT / "makecom" / "lead-form.blueprint.json"
 CRM = load_company(ROOT / "company").crm
 
 # A quote, a backslash or a line break typed into the form would break the JSON sent to NetHunt,
-# and Make has no function that escapes them.
+# and none of Make's functions escapes them.
 UNSAFE = r'"/[\x00-\x1f\x22\x5c]+/g"'
 TYPED_PHONE = r'replace(ifempty(1.phone; "-"); "/[\s().-]+/g"; emptystring)'
 COMPLETE = r"^(\+?380\d{9}|0\d{9}|\+[1-9]\d{7,14}) \S"

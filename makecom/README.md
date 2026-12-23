@@ -40,8 +40,9 @@ flowchart LR
 
 ## Where it differs from n8n
 
-- Make has no function that escapes text for JSON, so quotes, backslashes and line breaks in what
-  the client wrote become spaces.
+- Make's functions cannot escape text for JSON, and its Create JSON module needs a data structure
+  that has to be set up in the account by hand. So quotes, backslashes and line breaks in what the
+  client wrote become spaces.
 - A scenario that starts with a webhook is
   [switched off by its first error](https://help.make.com/scenario-settings). Here a request that
   NetHunt does not answer goes to "Try again later" instead: Make stores the run and repeats it

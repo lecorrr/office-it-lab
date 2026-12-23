@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 (2026-12-23)
+
+- Help desk: a local model can choose the topic of a request. `make eval` measures it against plain
+  words, and the weekly report lists the topics that a technician corrected.
+- Make: the website form as a scenario to import, written from the same files as the one for n8n.
+- `officeit crm folders` lists the ids of the folders, which n8n and Make ask for.
+- A checklist for the first run on real accounts.
+- Fixed: an address deleted from `.env` to reach the real NetHunt, Finmap or Telegram came back with
+  the next `make env` or `make desk`, and the program silently talked to a stand-in again. Leave the
+  address empty instead (`OFFICEIT_NETHUNT_URL=`).
+- Upgrading: `make env` adds the settings of the model. The database changes itself.
+
 ## 0.2.0 (2026-12-23)
 
 - Help desk: a Telegram bot for the staff and GLPI 12 for the technicians, with topics, deadlines

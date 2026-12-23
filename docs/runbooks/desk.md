@@ -35,10 +35,28 @@ Rights in GLPI are given by hand, on purpose: the integration's account cannot m
 technician. `officeit people plan` says who should be one, and `officeit people review` who should
 not.
 
+## Topics chosen by a model
+
+Without a model the words in `support.yaml` give a request its topic, and people seldom use the
+words one expects. A local model reads the whole request instead.
+
+1. Install [Ollama](https://ollama.com) on this machine and run `ollama pull gemma4:12b`, or put
+   another model's name into `OFFICEIT_OLLAMA_MODEL`.
+2. Measure it first: `OFFICEIT_OLLAMA_URL=http://127.0.0.1:11434 make eval`. It prints how many of
+   the requests in `evals/requests.yaml` got the right topic, with an interval, and every mistake.
+3. If its interval is above the one for words, put the address into `.env` and run `make up`.
+
+If the model does not answer within 30 seconds, the words decide: a stopped Ollama makes topics
+worse and delays nothing else.
+
+`officeit desk report` lists the topics that a technician corrected. Add such requests to
+`evals/requests.yaml`, without names, and measure again after every change of `about`, of the
+prompt or of the model.
+
 ## A real bot and a real GLPI
 
-1. Create the bot with @BotFather and put its token into `OFFICEIT_TELEGRAM_BOT_TOKEN`. Delete the
-   `OFFICEIT_TELEGRAM_URL` line. Use a separate bot from any other program: only one can read it.
+1. Create the bot with @BotFather and put its token into `OFFICEIT_TELEGRAM_BOT_TOKEN`. Leave
+   `OFFICEIT_TELEGRAM_URL=` empty. Use a separate bot from any other program: only one can read it.
 2. Put everybody's work number into `people.yaml` as `mobile`. The bot serves only these numbers,
    and only when Telegram itself confirms that the number belongs to whoever is writing.
 3. `make desk` starts GLPI on this machine only. For the office put a reverse proxy with a

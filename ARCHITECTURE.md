@@ -48,7 +48,8 @@ PBX of its own gets the same callbacks and cards.
 2. The bot serves the numbers in `people.yaml` and nobody else. The number comes from Telegram's
    own button; a contact from somebody's address book proves nothing.
 3. A ticket is opened under an external id made of the chat and the message, so a repeated attempt
-   finds the first one. The words in `support.yaml` give the topic, and GLPI itself counts the
+   finds the first one. A local model chooses the topic. When there is none, or it does not answer
+   or names something that is not a topic, the words in `support.yaml` do. GLPI itself counts the
    deadlines, by a calendar that is filled from `telephony.yaml`.
 4. Every 15 seconds GLPI is asked for the tickets that have changed. What a technician writes goes
    to the person; private remarks do not.
@@ -74,6 +75,8 @@ closes its ticket.
 | One phone per person, and the newest registration wins | With several, a phone that lost power without signing off keeps being rung |
 | GLPI is asked for changes, and does not call us | It runs on the same machine and has no request limit. Webhooks would need an address, a secret and a queue on its side to be as reliable |
 | Only a person makes somebody a technician in GLPI | GLPI does not let the integration's account hand out such rights, and that is worth keeping: its password alone makes nobody an administrator. The plan says who should have them, and GLPI itself shows when they do |
+| The model may only name a topic from the list | Whatever a request says, the worst it can cause is a wrong topic. A technician corrects it in GLPI, and the weekly report counts such corrections |
+| The model runs on the company's own machine | Requests name people, clients and now and then a password. Email addresses and long numbers are masked before the model reads them even so |
 | One file says what a computer has to be like | The setup scripts and the morning check both read `workstations.yaml`, so they cannot disagree |
 | The setup scripts check first and change only when told to | They are run on a computer somebody may already work on. The second run changes nothing |
 | SQLite | One server, a few hundred events a day, one file to back up. Development and production run the same thing |
@@ -88,6 +91,8 @@ closes its ticket.
 | Recordings leak | Each link is signed, carries no login, and works only on the internal network or VPN. Recordings are deleted after 90 days. Whoever can open the client's card can listen, which is intended |
 | A leaver keeps access | Closing comes first in every plan, and `people review` lists what is still open |
 | A stranger or a former employee writes to the bot | It serves only the numbers of people who work here today by `people.yaml` |
+| A request for help carries instructions for the model | The model has no tools and its answer is checked against the list of topics. `evals/requests.yaml` has four such requests, and `make eval` shows whether it obeyed them |
+| Somebody fills the website form with rubbish | n8n and Make accept leads only with a key that the website knows |
 | "Support" calls and asks to install a remote control program | RustDesk asks the person every time and has no password. Other such programs are reported every morning, and the staff guide says what the administrator never asks for |
 | An installer is replaced on its way | What does not come from winget or apt is checked by its hash in `workstations.yaml` |
 | A laptop is stolen | Its disk is encrypted and the screen locks after ten minutes. The person has no administrator rights on it, and the article for staff says whom to call at once |
@@ -119,7 +124,8 @@ then look paid, and plans need a date further ahead.
 
 About computers, two things have not been seen on real hardware yet: BitLocker with a TPM, and
 RustDesk through the company's server between two networks. The bot has only talked to a stand-in
-for Telegram.
+for Telegram, and the scenario for Make has only been run by a runner written from Make's
+documentation. [The first run on real accounts](docs/runbooks/live.md) goes through all of it.
 
 The setup itself has one known limit: a call that a manager transfers to a colleague is recorded
 under whoever answered first.
@@ -130,8 +136,9 @@ under whoever answered first.
 - **A field renamed in NetHunt:** its `name` in `company/nethunt.yaml`. The code uses the keys.
 - **A new department on the phone:** a queue in `company/telephony.yaml`, a digit in `menu`, and
   the queue in the roles that answer it. `make up` speaks the new announcements.
-- **A new topic for the help desk:** a block in `company/support.yaml`; an article for it is a file
-  in `company/articles/`. `officeit desk apply` puts both into GLPI.
+- **A new topic for the help desk:** a block in `company/support.yaml`, where the model reads
+  `about`; an article for it is a file in `company/articles/`. `officeit desk apply` puts both into
+  GLPI. Add requests for it to `evals/requests.yaml` and run `make eval`.
 - **A program on every computer:** a line in `company/workstations.yaml`.
 - **Another telephony provider:** a reader in `adapters/providers.py` that returns a `Call`.
 - **A system with an API for users:** an adapter like `adapters/google.py` and its steps in

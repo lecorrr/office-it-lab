@@ -37,7 +37,7 @@ flowchart LR
 | When | What happens |
 |---|---|
 | Somebody joins or leaves | One line in `people.yaml` and `officeit people apply`: Google account, groups, extension, and tasks for the systems that have no API for users. A leaver is signed out everywhere, their clients and open deals go to their manager, and the laptop and headset they still have are on the list |
-| Somebody needs help | They tell a Telegram bot in their own words. A ticket opens in GLPI with a topic, deadlines in working time, and a card for the technician: who it is, what computer they have, what is wrong with it, how to connect. Answers come back to the same chat, and the person says whether it works now |
+| Somebody needs help | They tell a Telegram bot in their own words. A ticket opens in GLPI with a topic, which a local model can choose, with deadlines in working time, and a card for the technician: who it is, what computer they have, what is wrong with it, how to connect. Answers come back to the same chat, and the person says whether it works now |
 | A new computer | `officeit desk kit LT-014 maksym.rudenko` packs scripts for Windows and Ubuntu that check it against the company's standard and set it up: programs, disk encryption, firewall, updates, screen lock, an account without administrator rights, the GLPI agent and RustDesk |
 | A computer falls behind | Every morning what the agents report is compared with the same standard. Each computer that fails becomes a ticket, which closes by itself once it is fixed |
 | A manager asks who has access | `officeit people review` lists leavers who are not closed, accounts nobody owns, missing two-step sign-in and administrator rights outside IT |
@@ -45,7 +45,7 @@ flowchart LR
 | Nobody answers | The client is owed a call back within 15 working minutes. If it does not happen, the head of the department hears about it in Telegram, once |
 | An invoice is issued | Finmap expects the money. When the bank reports it, the deal is marked as paid; part payments leave the rest expected. A payment that could belong to two deals is never guessed: a person is asked |
 | The CRM drifts or fills with junk | `officeit crm check` compares the live workspace with its description; `officeit crm audit` finds duplicates, wrong numbers, forgotten deals and records without an owner |
-| A lead comes from the website | n8n checks it, finds or creates the contact and leaves the message on it |
+| A lead comes from the website | n8n checks it, finds or creates the contact and leaves the message on it. [The same form for Make](makecom) is ready to import |
 
 What the technician sees when Iryna writes to the bot that her client cannot hear her. The card in
 the dashed box is for them only:
@@ -113,8 +113,10 @@ http://127.0.0.1:8833; it builds the NetHunt node first, which takes Node 22.18 
 | Help desk | A real GLPI 12: in the pipeline an employee asks the bot, a technician answers in GLPI and the employee confirms. The same contract tests run on GLPI and on its stand-in. Telegram is a stand-in |
 | Computers | The scripts set up the pipeline's own machines, an Ubuntu 24.04 with every program and a Windows Server 2025. What a server may lack, a TPM for BitLocker and winget, is checked on an invented Windows only |
 | n8n node and workflows | A real n8n 2.50 with the node installed as a community package |
+| The form in Make | A small runner written from Make's documentation, with the stand-in for NetHunt. **Not imported into Make yet** |
+| Topics of requests | `make eval` counts how many of 76 requests get the right one. Words alone manage 29 (38%, 95% interval 28 to 49%). **The model is not measured yet**. The requests are invented, and were written before any model saw them |
 | NetHunt, Finmap, Google | Stand-ins written from the published API documentation, over real HTTP. They lose answers, throttle and forget webhooks on purpose |
-| The assumptions behind the stand-ins | `make live` runs the same contract tests against the real NetHunt and Finmap. **Not run yet**: it needs accounts with both. [ARCHITECTURE.md](ARCHITECTURE.md#what-is-assumed) lists what it will settle |
+| The assumptions behind the stand-ins | `make live` runs the same contract tests against the real NetHunt and Finmap. **Not run yet**: it needs accounts with both. [ARCHITECTURE.md](ARCHITECTURE.md#what-is-assumed) lists what it will settle, and [the checklist](docs/runbooks/live.md) says how |
 | The whole stack | CI builds the images, starts them and calls the office |
 
 `make check` runs formatting, lint, import rules, strict types, the tests and a coverage floor.
@@ -127,16 +129,17 @@ http://127.0.0.1:8833; it builds the NetHunt node first, which takes Node 22.18 
 | `src/officeit/` | `core` (rules, no I/O), `adapters` (one file per outside system), `store` (SQLite), `services`, `web`, `fakes`, and `kit`, the setup scripts for computers |
 | `pbx/` | The PBX image, its configuration and the script that speaks the announcements |
 | `glpi/` | The three settings that GLPI's own image needs here |
-| `n8n/` | The [NetHunt node for n8n](n8n/nodes-nethunt) and three workflows |
-| `docs/runbooks/` | What to do when: [a person joins or leaves](docs/runbooks/people.md), [the phones are down](docs/runbooks/phones.md), [the help desk](docs/runbooks/desk.md), [the integration falls behind](docs/runbooks/integration.md), [a vendor has to fix it](docs/runbooks/vendors.md) |
+| `n8n/`, `makecom/` | The [NetHunt node for n8n](n8n/nodes-nethunt) with three workflows, and the [scenario for Make](makecom) |
+| `evals/` | Requests for help under their right topics |
+| `docs/runbooks/` | What to do when: [a person joins or leaves](docs/runbooks/people.md), [the phones are down](docs/runbooks/phones.md), [the help desk](docs/runbooks/desk.md), [the integration falls behind](docs/runbooks/integration.md), [a vendor has to fix it](docs/runbooks/vendors.md), [the first run on real accounts](docs/runbooks/live.md) |
 | `docs/uk/` | For the staff, in Ukrainian: [phones](docs/uk/telephony.md), [first day](docs/uk/first-day.md), [asking for help](docs/uk/support.md), [NetHunt setup](docs/uk/nethunt.md) |
 
 [ARCHITECTURE.md](ARCHITECTURE.md) explains the decisions, the threat model and how to extend it.
 
-## Next
+## What is left
 
-- 0.3: a run on real NetHunt and Finmap accounts, a scenario in Make, and sorting of support
-  requests by a local model.
+[The first run on real accounts](docs/runbooks/live.md): NetHunt, Finmap, Telegram and Make have
+only been played by stand-ins so far.
 
 MIT licence. The announcements are spoken by RHVoice's Ukrainian voice Marianna (CC BY-ND 4.0).
 Every person, client and phone number here is invented.

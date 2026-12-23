@@ -1,12 +1,14 @@
 .git
 .github
 .venv
-.env
+.env*
 var
 out
 tests
 docs
 n8n
+makecom
+evals
 **/__pycache__
 **/*.pyc
 .mypy_cache

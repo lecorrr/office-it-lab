@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format check test test-desk demo env up desk remote n8n down logs node live
+.PHONY: help install format check test test-desk eval demo env up desk remote n8n down logs node live
 
 # A global PYTHONPATH, such as the one a sourced ROS 2 setup sets, would put its packages and
 # pytest plugins ahead of the virtual environment's.
@@ -28,6 +28,7 @@ help:
 	@echo "down      stop everything (data is kept)"
 	@echo "node      lint, build and test the NetHunt node for n8n (needs Node 22.18 or later)"
 	@echo "test-desk check the assumptions about GLPI on the one that make desk started"
+	@echo "eval      measure how often requests get the right topic, from words and from a model"
 	@echo "live      check the assumptions against the real NetHunt and Finmap (needs their keys)"
 
 install:

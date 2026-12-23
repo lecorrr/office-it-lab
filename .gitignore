@@ -8,6 +8,8 @@ __pycache__/
 .ruff_cache/
 .import_linter_cache/
 .env
+.env.*
+!.env.example
 /var/
 /out/
 node_modules/
