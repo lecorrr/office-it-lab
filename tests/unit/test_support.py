@@ -1,5 +1,6 @@
 """The rules of the help desk: topics, tickets, texts, computers and who works in GLPI."""
 
+import json
 import subprocess
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -16,7 +17,7 @@ from officeit.core.company import Company
 from officeit.core.computers import Computer, Disk, Os, Package, Program, review_computer
 from officeit.core.support import Article, Audience, Level
 from officeit.core.tickets import Status, from_html, title_of, to_html
-from officeit.services.desk_console import console_script
+from officeit.services.desk_console import DeskSecrets, console_script
 from officeit.services.desk_report import describe_tickets
 from officeit.store import KnownTicket
 from tests.conftest import ROOT, TODAY
@@ -80,7 +81,7 @@ def test_steps_for_a_chat() -> None:
     body = (
         "Спершу:\n\n1. **Вимкніть** `Wi-Fi`\n   на хвилину.\n2. Увімкніть.\n\nДалі:\n\n1. Інше.\n"
     )
-    article = Article(title="Т", topic="other", audience=Audience.STAFF, body=body)
+    article = Article(title="Т", audience=Audience.STAFF, body=body)
     assert article.steps == ("Вимкніть Wi-Fi на хвилину.", "Увімкніть.")
 
 
@@ -218,28 +219,25 @@ def test_rights_in_glpi_that_nobody_should_have(company: Company, login: str) ->
 
 
 def test_a_new_glpi_is_prepared_by_its_console(company: Company, tmp_path: Path) -> None:
-    """The script runs against a console that only writes down what it is asked."""
+    """The script runs against a PHP that only writes down what it is asked."""
     asked = tmp_path / "asked"
     stub = tmp_path / "php"
     stub.write_text(
-        '#!/bin/sh\necho "$@" | cut -d " " -f 3- >> "$ASKED"\n'
+        "#!/bin/bash\n"
+        'if [ "$1" = -r ]; then shift 2; echo "code: $*" >> "$ASKED"; exit; fi\n'
+        'echo "${@:3}" >> "$ASKED"\n'
         'case "$*" in *user:create*"$KNOWN"*) exit 1 ;; esac\n'
     )
     stub.chmod(0o755)
-    mysql = tmp_path / "mysql"
-    mysql.write_text('#!/bin/sh\n{ echo "$MYSQL_PWD $*"; cat; } >> "$ASKED"\n')
-    mysql.chmod(0o755)
-    names = ("HOST", "PORT", "USER", "PASSWORD", "NAME")
-    database = {f"GLPI_DB_{name}": f"the-{name.lower()}" for name in names}
     andrii = company.person(ANDRII).model_copy(update={"name": "Андрій Кра'вець"})
     others = tuple(person for person in company.people if person.login != ANDRII)
     company = company.model_copy(update={"people": (*others, andrii)})
+    access = DeskSecrets("officeit", "pass word", "agent's")
 
     def run(known: str) -> tuple[str, list[str]]:
         asked.write_text("")
-        script = console_script(company, TODAY, "http://127.0.0.1:8835", "officeit", "pass word")
-        path = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
-        env = {**path, **database, "ASKED": str(asked), "KNOWN": known}
+        script = console_script(company, TODAY, "http://127.0.0.1:8835", access)
+        env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "ASKED": str(asked), "KNOWN": known}
         done = subprocess.run(
             ["/bin/sh"], input=script, env=env, capture_output=True, text=True, check=True
         )
@@ -247,22 +245,21 @@ def test_a_new_glpi_is_prepared_by_its_console(company: Company, tmp_path: Path)
 
     said, commands = run(known="nobody-at-all")
     assert "config:set enable_api 1" in commands
+    assert "code: agent agent's" in commands
     assert "user:create officeit --password=pass word" in commands
     assert "user:grant officeit --profile=3 --entity=0 --recursive" in commands
     assert "Перший пароль для andrii.kravets: " in said
+    (about,) = (line for line in commands if line.startswith("code: andrii.kravets "))
+    assert json.loads(about.removeprefix("code: andrii.kravets ")) == {
+        "profiles_id": 4,
+        "firstname": "Андрій",
+        "realname": "Кра'вець",
+        "mobile": "+380670002601",
+    }
     # GLPI keeps its last administrator, so ours has to exist before its own is switched off.
     assert commands.index("user:grant andrii.kravets --profile=4 --entity=0 --recursive") < (
         commands.index("user:disable glpi")
     )
-
-    login = commands.index(
-        "the-password --default-character-set=utf8mb4 --host=the-host --port=the-port"
-        " --user=the-user the-name"
-    )
-    assert commands[login + 1 : login + 3] == [
-        "UPDATE glpi_users SET profiles_id = 4, firstname = 'Андрій', realname = 'Кра''вець',",
-        "    mobile = '+380670002601' WHERE name = 'andrii.kravets';",
-    ]
 
     said, commands = run(known="--password")
     assert said == "", "nobody's password is changed the second time"

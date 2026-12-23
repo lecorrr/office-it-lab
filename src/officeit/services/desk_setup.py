@@ -103,18 +103,9 @@ class _Run:
                 )
 
     def _topics(self) -> None:
-        sections = {}
-        for key, topic in self._company.support.topics.items():
-            sections[key] = self._ensure("KnowbaseItemCategory", "розділ бази знань", topic.name)
-            self._ensure(
-                "ITILCategory",
-                "тема",
-                topic.name,
-                knowbaseitemcategories_id=sections[key],
-                is_incident=1,
-                is_request=1,
-                is_recursive=1,
-            )
+        for topic in self._company.support.topics.values():
+            both = {"is_incident": 1, "is_request": 1}
+            self._ensure("ITILCategory", "тема", topic.name, **both, is_recursive=1)
         render = MarkdownIt().render
         for article in self._company.articles.values():
             self._ensure(
@@ -124,7 +115,6 @@ class _Run:
                 answer=render(article.body),
                 # The questions and answers are for everybody; the rest only technicians see.
                 is_faq=int(article.audience is Audience.STAFF),
-                _categories=[sections[article.topic]],
                 _visibility={"_type": "Entity", "entities_id": 0, "is_recursive": 1},
             )
 

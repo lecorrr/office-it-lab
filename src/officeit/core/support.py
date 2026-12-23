@@ -64,9 +64,6 @@ class Support(Model):
         for name, target in (("default", self.default_topic), ("own", self.own_topic)):
             if target not in self.topics:
                 yield f"the {name} topic {target!r} is not described"
-        for slug, article in articles.items():
-            if article.topic not in self.topics:
-                yield f"article {slug} has an unknown topic {article.topic!r}"
 
 
 class Audience(StrEnum):
@@ -78,7 +75,6 @@ class Article(Model):
     """A page of the knowledge base: company/articles/<slug>.md."""
 
     title: str = Field(min_length=1)
-    topic: Slug
     audience: Audience
     body: str  # Markdown
 

@@ -1,5 +1,4 @@
 ---
-topic: security
 audience: it
 ---
 # Комп'ютер просить ключ відновлення BitLocker

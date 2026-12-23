@@ -11,6 +11,7 @@ from typing import Any
 from officeit.core.company import Company, Person
 from officeit.core.computers import Os, Package
 from officeit.errors import ConfigError
+from officeit.services.desk_console import AGENT_LOGIN
 
 KIT = Path(__file__).parents[1] / "kit"
 _SCRIPTS = ("Set-Workstation.ps1", "set-workstation.sh")
@@ -20,7 +21,9 @@ _COMPUTER = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,13}[A-Za-z0-9])?")
 _LONGEST_LOGIN = 20
 
 
-def standard(company: Company, computer: str, person: Person) -> dict[str, Any]:
+def standard(
+    company: Company, computer: str, person: Person, agent_password: str = ""
+) -> dict[str, Any]:
     """What this computer has to be like, for the scripts."""
     if _COMPUTER.fullmatch(computer) is None:
         raise ConfigError(
@@ -37,6 +40,9 @@ def standard(company: Company, computer: str, person: Person) -> dict[str, Any]:
         # Nobody connects to a computer until the person in front of it agrees.
         "approve-mode": "click",
     }
+    agent = {"server": rules.inventory_url}
+    if agent_password:
+        agent |= {"user": AGENT_LOGIN, "password": agent_password}
     phone = person.extension is not None
 
     def programs(system: Os) -> list[Mapping[str, str]]:
@@ -54,13 +60,12 @@ def standard(company: Company, computer: str, person: Person) -> dict[str, Any]:
         "ubuntu": {"release": rules.ubuntu_release, "programs": programs(Os.UBUNTU)},
         "forbidden": rules.forbidden,
         "screen_lock_min": rules.screen_lock_min,
-        "inventory_url": rules.inventory_url,
+        "glpi_agent": agent,
         "rustdesk": {option: value for option, value in remote_help.items() if value},
     }
 
 
-def pack(company: Company, computer: str, person: Person, target: Path) -> None:
-    described = standard(company, computer, person)
+def pack(described: Mapping[str, Any], company: Company, target: Path) -> None:
     guide = company.articles[_ARTICLE]
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for name in _SCRIPTS:

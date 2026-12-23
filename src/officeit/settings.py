@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     glpi_url: str = ""
     glpi_login: str = "officeit"
     glpi_password: SecretStr = _NOT_SET
+    glpi_agent_password: SecretStr = _NOT_SET  # what the computers report with
 
     pbx_url: str = "http://127.0.0.1:8832"
     pbx_password: SecretStr = _NOT_SET

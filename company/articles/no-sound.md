@@ -1,5 +1,4 @@
 ---
-topic: telephony
 audience: staff
 ---
 # Клієнт мене не чує, або я не чую клієнта

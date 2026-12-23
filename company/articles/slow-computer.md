@@ -1,5 +1,4 @@
 ---
-topic: computer
 audience: staff
 ---
 # Комп'ютер працює повільно або зависає

@@ -1,5 +1,4 @@
 ---
-topic: printing
 audience: staff
 ---
 # Не друкує принтер

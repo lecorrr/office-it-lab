@@ -91,7 +91,7 @@ closes its ticket.
 | "Support" calls and asks to install a remote control program | RustDesk asks the person every time and has no password. Other such programs are reported every morning, and the staff guide says what the administrator never asks for |
 | An installer is replaced on its way | What does not come from winget or apt is checked by its hash in `workstations.yaml` |
 | A laptop is stolen | Its disk is encrypted and the screen locks after ten minutes. The person has no administrator rights on it, and the article for staff says whom to call at once |
-| Somebody sends GLPI a false report about a computer | Agents report without a password, so whoever reaches the address can. A false report hides a problem and opens nothing; the address stays on the office network or VPN |
+| Somebody sends GLPI a false report about a computer | Agents report with a password of their own that opens nothing else. It is in every kit, so whoever has a kit could hide a problem with a false report, but not get in anywhere |
 | Secrets end up in logs | Tokens are in addresses, so access logs are off and httpx is quietened. First passwords are shown once and stored nowhere |
 | Emergency calls are blocked by a restriction | 101 to 104 and 112 are dialled from every phone, and no extension may use those numbers |
 

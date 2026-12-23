@@ -48,8 +48,8 @@ def files(tmp_path: Path) -> Path:
          "default topic 'others' is not described"),
         ("support.yaml", "solve_min: 120", "solve_min: 15", "solved before it is answered"),
         ("workstations.yaml", "id: Google.Chrome", "name: Google.Chrome", "Extra inputs"),
-        ("articles/no-sound.md", "topic: telephony", "topic: phones", "unknown topic 'phones'"),
-        ("articles/no-sound.md", "---\ntopic", "topic", "no-sound"),
+        ("articles/no-sound.md", "audience: staff", "audience: stuff", "should be 'staff' or 'it'"),
+        ("articles/no-sound.md", "---\naudience", "audience", "no-sound"),
     ],
 )  # fmt: skip
 def test_a_mistake_is_named(files: Path, name: str, old: str, new: str, message: str) -> None:

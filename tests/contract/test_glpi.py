@@ -16,9 +16,9 @@ from officeit.adapters.glpi import Glpi, glpi_api
 from officeit.core.company import Company
 from officeit.core.computers import Os, review_computer
 from officeit.core.tickets import NewTicket, Status, to_html
-from officeit.errors import AuthError, NotFoundError, RejectedError
+from officeit.errors import AuthError, NotFoundError, OutcomeUnknownError, RejectedError
 from officeit.fakes.agents import Laptop, report
-from officeit.fakes.world import GLPI_LOGIN, GLPI_PASSWORD, World, serving
+from officeit.fakes.world import AGENT_PASSWORD, GLPI_LOGIN, GLPI_PASSWORD, World, serving
 from officeit.services.desk_setup import DeskSetup, answer_sla, solve_sla
 
 TARAS = "taras.melnyk"
@@ -38,6 +38,7 @@ def _now() -> datetime:
 class Server:
     url: str
     password: str
+    agent_password: str
 
 
 @pytest.fixture(scope="module", params=["stand-in", "real"])
@@ -46,10 +47,11 @@ def server(request: pytest.FixtureRequest, company: Company) -> Iterator[Server]
         address = os.environ.get("GLPI_TEST_URL")
         if not address:
             pytest.skip("set GLPI_TEST_URL to run against a real GLPI")
-        yield Server(address, os.environ["GLPI_TEST_PASSWORD"])
+        passwords = (os.environ[f"GLPI_TEST_{name}"] for name in ("PASSWORD", "AGENT_PASSWORD"))
+        yield Server(address, *passwords)
         return
     with serving(World(company, _now).app()) as address:
-        yield Server(f"{address}/glpi", GLPI_PASSWORD)
+        yield Server(f"{address}/glpi", GLPI_PASSWORD, AGENT_PASSWORD)
 
 
 @pytest.fixture(scope="module")
@@ -150,7 +152,7 @@ def test_the_trash_is_as_good_as_closed(glpi: Glpi, ticket: int) -> None:
 
 
 def test_a_picture_with_a_wrong_extension_is_refused(glpi: Glpi, ticket: int) -> None:
-    with pytest.raises(RejectedError, match="ERROR_GLPI_ADD"):
+    with pytest.raises((RejectedError, OutcomeUnknownError)):  # GLPI 12 answers with a 500
         glpi.attach(ticket, "екран.png", PICTURE)
     glpi.attach(ticket, "Акт звірки.pdf", b"%PDF-1.4")
     assert len(glpi.children("Ticket", ticket, "Document_Item")) == 1
@@ -200,8 +202,8 @@ def test_a_computer_reports_about_itself(glpi: Glpi, server: Server, company: Co
     laptop = Laptop(name, TARAS, build=22631, version="23H2", free_gb=4, encrypted=False,
                     antivirus_fresh=False, remote_id="348112014",
                     programs=("Google Chrome", "AnyDesk"))  # fmt: skip
-    report(server.url, laptop)
-    report(server.url, laptop)
+    report(server.url, laptop, server.agent_password)
+    report(server.url, laptop, server.agent_password)
     (computer,) = [computer for computer in glpi.computers() if computer.name == name]
     assert (computer.login, computer.os, computer.build) == (TARAS, Os.WINDOWS, 22631)
     assert computer.os_name == "Microsoft Windows 11 Pro 23H2"
@@ -215,6 +217,11 @@ def test_a_computer_reports_about_itself(glpi: Glpi, server: Server, company: Co
         "заборонені програми: AnyDesk",
     )
     assert f"комп'ютер {name}" in glpi.equipment()[TARAS]
+
+
+def test_a_report_without_the_agents_password_is_refused(server: Server) -> None:
+    with pytest.raises(RuntimeError, match="did not take the inventory: 401"):
+        report(server.url, Laptop("LT-000", TARAS), "wrong")
 
 
 def test_what_is_missing_is_named(glpi: Glpi) -> None:

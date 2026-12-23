@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 
+LOGIN = "agent"
 _AGENT = "GLPI-Agent_v1.22"
 _USUAL = ("Google Chrome", "7-Zip 26.06 (x64)", "GLPI Agent 1.22", "RustDesk")
 _MB_PER_GB = 1024
@@ -91,7 +92,7 @@ LAPTOPS = (
 )
 
 
-def report(glpi_url: str, laptop: Laptop) -> None:
+def report(glpi_url: str, laptop: Laptop, password: str) -> None:
     """Send the inventory the way the agent does, and expect the answer it expects."""
     headers = {
         "User-Agent": _AGENT,
@@ -99,6 +100,7 @@ def report(glpi_url: str, laptop: Laptop) -> None:
         "Accept": "application/json",
     }
     url = f"{glpi_url}/front/inventory.php"
-    answer = httpx.post(url, json=laptop.inventory(), headers=headers, timeout=30)
+    auth = (LOGIN, password)
+    answer = httpx.post(url, json=laptop.inventory(), headers=headers, auth=auth, timeout=30)
     if answer.is_error or answer.json().get("status") != "ok":
         raise RuntimeError(f"GLPI did not take the inventory: {answer.status_code} {answer.text}")

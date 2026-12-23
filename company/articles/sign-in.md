@@ -1,5 +1,4 @@
 ---
-topic: access
 audience: staff
 ---
 # Не вдається увійти в Google

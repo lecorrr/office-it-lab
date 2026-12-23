@@ -28,9 +28,9 @@ from officeit.fakes.hooks import http_hook
 from officeit.fakes.ring import Attempt, ring
 from officeit.fakes.sip import Phone
 from officeit.fakes.world import World
-from officeit.services.desk_console import console_script
+from officeit.services.desk_console import DeskSecrets, console_script
 from officeit.services.desk_report import describe_tickets
-from officeit.services.kit import pack
+from officeit.services.kit import pack, standard
 from officeit.services.status import describe
 from officeit.settings import load_settings
 from officeit.web.app import create_app
@@ -236,9 +236,13 @@ def desk_bootstrap() -> None:
     """Print the script that prepares a new GLPI; `make desk` pipes it into GLPI's container."""
     with _office() as office:
         settings = office.settings
-        password = settings.secret("glpi_password")
-        login, url = settings.glpi_login, settings.glpi_url
-        print(console_script(office.company, office.today, url, login, password), end="")
+        access = DeskSecrets(
+            settings.glpi_login,
+            settings.secret("glpi_password"),
+            settings.secret("glpi_agent_password"),
+        )
+        script = console_script(office.company, office.today, settings.glpi_url, access)
+        print(script, end="")
 
 
 @desk.command("plan")
@@ -273,20 +277,22 @@ def desk_kit(
     out: Annotated[Path | None, typer.Option(help="Write to this file.")] = None,
 ) -> None:
     """Pack what is needed to set up this computer for this person, on Windows or Ubuntu."""
-    company = load_company(load_settings().company_dir)
+    settings = load_settings()
+    company = load_company(settings.company_dir)
     target = out or Path(f"{computer}.zip")
-    pack(company, computer, company.person(login), target)
+    agent_password = settings.glpi_agent_password.get_secret_value()
+    pack(standard(company, computer, company.person(login), agent_password), company, target)
     print(target)
 
 
 @desk.command("laptops")
 def desk_laptops() -> None:
     """Report the invented company's laptops to GLPI as their agents would. For trying it out."""
-    url = load_settings().glpi_url
-    if urlsplit(url).hostname != "127.0.0.1":
+    settings = load_settings()
+    if urlsplit(settings.glpi_url).hostname != "127.0.0.1":
         raise ConfigError("OFFICEIT_GLPI_URL is not on this machine; install the agent instead")
     for laptop in LAPTOPS:
-        report(url, laptop)
+        report(settings.glpi_url, laptop, settings.secret("glpi_agent_password"))
         print(f"{laptop.name}: {laptop.login}")
 
 

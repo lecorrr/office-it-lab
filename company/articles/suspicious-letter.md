@@ -1,5 +1,4 @@
 ---
-topic: security
 audience: staff
 ---
 # Прийшов підозрілий лист або повідомлення

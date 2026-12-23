@@ -53,7 +53,7 @@ def machine(company: Company, tmp_path: Path) -> Callable[..., Machine]:
     """A new laptop as it comes out of its box."""
     import hashlib
 
-    wanted = standard(company, "LT-014", company.person("maksym.rudenko"))
+    wanted = standard(company, "LT-014", company.person("maksym.rudenko"), "secret")
     programs = wanted["windows"]["programs"]
     download = next(program for program in programs if "url" in program)
     download["sha256"] = hashlib.sha256(MSI).hexdigest()
@@ -137,7 +137,9 @@ def test_a_new_laptop_becomes_what_it_should_be(machine: Callable[..., Machine])
     assert state["groups"] == {ADMINISTRATORS: ["setup"], USERS: ["maksym.rudenko"]}
     assert state["registry"][SCREEN] == {"InactivityTimeoutSecs": 600}
     assert state["registry"][AGENT] == {
-        "server": "https://desk.autolan.example/front/inventory.php"
+        "server": "https://desk.autolan.example/front/inventory.php",
+        "user": "agent",
+        "password": "secret",
     }
     assert state["restarted"] == "glpi-agent"
     assert state["disk"]["protectors"] == ["RecoveryPassword", "Tpm"]

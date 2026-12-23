@@ -20,7 +20,8 @@ MAKSYM = "maksym.rudenko"
 
 def test_a_kit_for_one_person(company: Company, tmp_path: Path) -> None:
     target = tmp_path / "LT-014.zip"
-    pack(company, "LT-014", company.person(MAKSYM), target)
+    wanted = standard(company, "LT-014", company.person(MAKSYM), "secret")
+    pack(wanted, company, target)
     with zipfile.ZipFile(target) as archive:
         modes = {
             entry.filename: stat.filemode(entry.external_attr >> 16) for entry in archive.infolist()
@@ -32,6 +33,11 @@ def test_a_kit_for_one_person(company: Company, tmp_path: Path) -> None:
         "set-workstation.sh": "?rwxr-xr-x",
         "standard.json": "?rw-r--r--",
         "README.txt": "?rw-r--r--",
+    }
+    assert described["glpi_agent"] == {
+        "server": "https://desk.autolan.example/front/inventory.php",
+        "user": "agent",
+        "password": "secret",
     }
     assert guide.startswith("Як підготувати комп'ютер для працівника\n\n")
     assert (described["computer"], described["person"]) == ("LT-014", "Максим Руденко")

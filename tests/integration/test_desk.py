@@ -14,7 +14,7 @@ from officeit.core.tickets import Status
 from officeit.fakes.agents import Laptop, report
 from officeit.fakes.glpi import FakeGlpi
 from officeit.fakes.telegram import FakeTelegram
-from officeit.fakes.world import GLPI_LOGIN, GLPI_PASSWORD, serving
+from officeit.fakes.world import AGENT_PASSWORD, GLPI_LOGIN, GLPI_PASSWORD, serving
 from officeit.web.app import create_app
 from officeit.wiring import Office
 from tests.integration.conftest import KYIV, Clock, Lab, Run, commands
@@ -77,7 +77,11 @@ def desk(lab: Lab) -> Iterator[Desk]:
     lab.clock.moment = datetime(2026, 12, 21, 10, 0, tzinfo=KYIV)
     fakes_url = lab.office.settings.telegram_url.removesuffix("/telegram")
     glpi_url = f"{fakes_url}/glpi"
-    with_glpi = {"glpi_url": glpi_url, "glpi_password": SecretStr(GLPI_PASSWORD)}
+    with_glpi = {
+        "glpi_url": glpi_url,
+        "glpi_password": SecretStr(GLPI_PASSWORD),
+        "glpi_agent_password": SecretStr(AGENT_PASSWORD),
+    }
     settings = lab.office.settings.model_copy(update=with_glpi)
     office = Office(settings, company=lab.office.company, now=lab.clock, sleep=lab.slept.append)
     glpi = lab.world.glpi
@@ -541,7 +545,7 @@ def test_a_newcomer_needs_a_computer(desk: Desk) -> None:
     desk.round()
     title = "Максим Руденко: підготувати комп'ютер"
     assert title in [task.title for task in desk.office.store.access.tasks()]
-    report(desk.glpi_url, Laptop("LT-014", NEWCOMER))
+    report(desk.glpi_url, Laptop("LT-014", NEWCOMER), AGENT_PASSWORD)
     desk.round()
     assert title not in [task.title for task in desk.office.store.access.tasks()]
     plan = desk.office.people.plan(desk.office.today)
@@ -672,9 +676,9 @@ def test_a_computer_with_problems_is_a_task_until_it_is_well(desk: Desk) -> None
         "LT-007 (Тарас Мельник): мало місця на диску C: 9 ГБ з 475",
         "LT-008 (Ірина Савчук): диск не зашифровано; бракує програм: Linphone",
     ]
-    report(desk.glpi_url, Laptop("LT-007", TARAS))
+    report(desk.glpi_url, Laptop("LT-007", TARAS), AGENT_PASSWORD)
     assert desk.office.computers.ask_about_problems() == 1
-    report(desk.glpi_url, Laptop("LT-008", IRYNA))
+    report(desk.glpi_url, Laptop("LT-008", IRYNA), AGENT_PASSWORD)
     assert desk.office.computers.ask_about_problems() == 0
     assert desk.office.store.access.tasks() == []
 

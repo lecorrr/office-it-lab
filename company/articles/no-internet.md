@@ -1,5 +1,4 @@
 ---
-topic: internet
 audience: staff
 ---
 # Немає інтернету

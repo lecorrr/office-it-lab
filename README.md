@@ -109,7 +109,7 @@ http://127.0.0.1:8833; it builds the NetHunt node first, which takes Node 22.18 
 | Part | Checked against |
 |---|---|
 | Telephony | A real Asterisk 20 with the shipped configuration. A small SIP phone in the tests places the calls, presses keys and recognises which announcement it hears: over 30 scenarios, from a manager who does not pick up to a stolen password calling a premium number |
-| Help desk | A real GLPI 11: in the pipeline an employee asks the bot, a technician answers in GLPI and the employee confirms. The same contract tests run on GLPI and on its stand-in. Telegram is a stand-in |
+| Help desk | A real GLPI 12: in the pipeline an employee asks the bot, a technician answers in GLPI and the employee confirms. The same contract tests run on GLPI and on its stand-in. Telegram is a stand-in |
 | Computers | The scripts set up the pipeline's own machines, an Ubuntu 24.04 with every program and a Windows Server 2025. What a server may lack, a TPM for BitLocker and winget, is checked on an invented Windows only |
 | n8n node and workflows | A real n8n 2.50 with the node installed as a community package |
 | NetHunt, Finmap, Google | Stand-ins written from the published API documentation, over real HTTP. They lose answers, throttle and forget webhooks on purpose |

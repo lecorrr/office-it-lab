@@ -1,29 +1,33 @@
-"""What has to be done once in a new GLPI and only its own console can do.
+"""What has to be done once in a new GLPI and cannot be done from outside.
 
 The script is piped into the container that GLPI runs in. Running it again changes nothing but
-the service account's password, which it sets to the one the integration uses.
+the passwords of the integration and of the computers' agents, which it sets to the ones in use.
 """
 
+import json
 import secrets
+from dataclasses import dataclass
 from datetime import date
 from shlex import quote
 
 from officeit.core.access import DESK_PROFILES
 from officeit.core.company import Company, Person
 
-_CONSOLE = "php /var/www/glpi/bin/console --no-interaction"
 # Numbers that every GLPI has: its console does not take names.
 _ADMIN, _SUPER_ADMIN = 3, 4
 _BOSS = next(role for role, profile in DESK_PROFILES.items() if profile == "Super-Admin")
 # Everybody knows their passwords.
 _DEFAULT_ACCOUNTS = ("glpi", "post-only", "tech", "normal")
+AGENT_LOGIN = "agent"
 
 _SCRIPT = """\
 set -eu
-console() {{ {console} "$@"; }}
-sql() {{
-    MYSQL_PWD=$GLPI_DB_PASSWORD mysql --default-character-set=utf8mb4 \
-        --host="$GLPI_DB_HOST" --port="$GLPI_DB_PORT" --user="$GLPI_DB_USER" "$GLPI_DB_NAME"
+console() {{ php /var/www/glpi/bin/console --no-interaction "$@"; }}
+# For what the console has no command: GLPI's own code, with everything it needs loaded.
+glpi() {{
+    code="require '/var/www/glpi/vendor/autoload.php'; (new Glpi\\\\Kernel\\\\Kernel())->boot(); $1"
+    shift
+    php -r "$code" "$@"
 }}
 
 console config:set enable_api 1
@@ -32,7 +36,10 @@ console config:set url_base {url}
 console config:set language uk_UA
 # A new GLPI shows invented numbers on its dashboards.
 console config:set is_demo_dashboards 0
-console config:set --context=inventory enabled_inventory 1
+# The computers' agents report with a password, which is stored encrypted.
+glpi 'Config::setConfigurationValues("inventory", ["enabled_inventory" => 1,
+    "auth_required" => "basic_auth", "basic_auth_login" => $argv[1],
+    "basic_auth_password" => (new GLPIKey())->encrypt($argv[2])]);' {agent_login} {agent_password}
 
 if console user:create {login} --password={password}; then
     console user:grant {login} --profile={service_profile} --entity=0 --recursive
@@ -51,26 +58,32 @@ if console user:create {login} --password={password}; then
     console user:grant {login} --profile={profile} --entity=0 --recursive
     # The console cannot tell who they are. Without the profile they would land among those who
     # only ask for help, each time they sign in.
-    sql <<'SQL'
-UPDATE glpi_users SET profiles_id = {profile}, firstname = {first}, realname = {last},
-    mobile = {mobile} WHERE name = {name};
-SQL
+    glpi '$DB->update("glpi_users", json_decode($argv[2], true), ["name" => $argv[1]]);' \\
+        {login} {about}
     echo 'Перший пароль для {login}: {password}'
     echo 'Його показано один раз. Змініть його після першого входу.'
 fi
 """
 
 
-def console_script(company: Company, today: date, url: str, login: str, password: str) -> str:
+@dataclass(frozen=True)
+class DeskSecrets:
+    login: str  # the integration's own account
+    password: str
+    agent_password: str
+
+
+def console_script(company: Company, today: date, url: str, access: DeskSecrets) -> str:
     administrators = [
         person for person in company.staff_on(today) if company.role_of(person).glpi == _BOSS
     ]
     return _SCRIPT.format(
-        console=_CONSOLE,
         url=quote(url),
-        login=quote(login),
-        password=quote(password),
+        login=quote(access.login),
+        password=quote(access.password),
         service_profile=_ADMIN,
+        agent_login=AGENT_LOGIN,
+        agent_password=quote(access.agent_password),
         administrators="".join(map(_administrator, administrators)),
         default_accounts=" ".join(_DEFAULT_ACCOUNTS),
     )
@@ -78,18 +91,12 @@ def console_script(company: Company, today: date, url: str, login: str, password
 
 def _administrator(person: Person) -> str:
     first, _, last = person.name.partition(" ")
+    about = {"profiles_id": _SUPER_ADMIN, "firstname": first, "realname": last}
+    if person.mobile:
+        about["mobile"] = person.mobile
     return _ADMINISTRATOR.format(
         login=person.login,
         password=secrets.token_urlsafe(12),
         profile=_SUPER_ADMIN,
-        name=_text(person.login),
-        first=_text(first),
-        last=_text(last),
-        mobile=_text(person.mobile or ""),
+        about=quote(json.dumps(about, ensure_ascii=False)),
     )
-
-
-def _text(value: str) -> str:
-    """A value in SQL. Many Ukrainian names have an apostrophe in them."""
-    escaped = value.replace("\\", "\\\\").replace("'", "''")
-    return f"'{escaped}'"

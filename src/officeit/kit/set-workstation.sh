@@ -35,7 +35,7 @@ UPDATES=/etc/apt/apt.conf.d/20auto-upgrades
 AGENT=/etc/glpi-agent/conf.d/office.cfg
 
 # Їх заповнює стандарт. Програми записано як пакет|адреса|хеш, а налаштування RustDesk як назва|значення.
-computer='' person='' login='' release='' lock_after_s='' inventory_url=''
+computer='' person='' login='' release='' lock_after_s='' agent_settings=''
 programs=() forbidden=() rustdesk=()
 settings=$(python3 - "$standard" <<'PYTHON'
 import json
@@ -50,7 +50,7 @@ values = {
     "login": standard["login"],
     "release": standard["ubuntu"]["release"],
     "lock_after_s": standard["screen_lock_min"] * 60,
-    "inventory_url": standard["inventory_url"],
+    "agent_settings": "\n".join(f"{name} = {value}" for name, value in standard["glpi_agent"].items()),
 }
 for name, value in values.items():
     print(f"{name}={shlex.quote(str(value))}")
@@ -198,15 +198,16 @@ fix_screen() {
 
 check_agent() {
     is_installed glpi-agent || { echo "не встановлено"; return; }
-    if [[ $(cat "$AGENT" 2>/dev/null) != "server = $inventory_url" ]]; then
-        echo "звітує не туди"
+    if [[ $(cat "$AGENT" 2>/dev/null) != "$agent_settings" ]]; then
+        echo "звітує не туди або не так"
     elif ! systemctl is-active --quiet glpi-agent; then
         echo "не працює"
     fi
 }
 fix_agent() {
     is_installed glpi-agent || { echo "не встановлено" >&2; return 1; }
-    echo "server = $inventory_url" > "$AGENT"
+    install --mode=600 /dev/null "$AGENT" # там пароль
+    echo "$agent_settings" > "$AGENT"
     systemctl enable --quiet glpi-agent
     systemctl restart glpi-agent
 }

@@ -1,5 +1,4 @@
 ---
-topic: other
 audience: staff
 ---
 # Як проходить віддалена допомога

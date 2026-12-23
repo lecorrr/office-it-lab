@@ -29,6 +29,7 @@ TELEGRAM_TOKEN = "123456:fake"  # noqa: S105
 TELEGRAM_CHAT = "-100200300"
 GLPI_LOGIN = "officeit"
 GLPI_PASSWORD = "fake-glpi-password"  # noqa: S105
+AGENT_PASSWORD = "fake-agent-password"  # noqa: S105
 
 # The fields whose change makes NetHunt's workflows call the integration (see nethunt.yaml).
 _WATCHED = {"deals": ("stage", "amount", "due_on", "invoice"), "contacts": ("phone", "manager")}
@@ -80,7 +81,9 @@ class World:
         self.nethunt = FakeNetHunt(EMAIL, NETHUNT_KEY, now, hook)
         self.finmap = FakeFinmap(FINMAP_KEY, now, hook)
         self.google = FakeGoogle(GOOGLE_TOKEN, company.access.domain, now)
-        self.glpi = FakeGlpi(GLPI_LOGIN, GLPI_PASSWORD, now, company.telephony.schedule)
+        self.glpi = FakeGlpi(
+            GLPI_LOGIN, GLPI_PASSWORD, AGENT_PASSWORD, now, company.telephony.schedule
+        )
         self.telegram = FakeTelegram(TELEGRAM_TOKEN, TELEGRAM_CHAT, company, now)
         self.nethunt.set_up(company.crm, _WATCHED)
         finance = company.finance

@@ -30,7 +30,6 @@ _LINKS = {
     "users_id": "User",
     "profiles_id": "Profile",
     "itilcategories_id": "ITILCategory",
-    "knowbaseitemcategories_id": "KnowbaseItemCategory",
     "states_id": "State",
     "holidays_id": "Holiday",
     "users_id_recipient": "User",
@@ -85,9 +84,15 @@ class _Route(APIRoute):
 
 class FakeGlpi:
     def __init__(
-        self, login: str, password: str, now: Callable[[], datetime], schedule: Schedule
+        self,
+        login: str,
+        password: str,
+        agent_password: str,
+        now: Callable[[], datetime],
+        schedule: Schedule,
     ) -> None:
         self._basic = base64.b64encode(f"{login}:{password}".encode()).decode()
+        self._agent = base64.b64encode(f"agent:{agent_password}".encode()).decode()
         self._login = login
         self._now = now
         self._schedule = schedule
@@ -151,7 +156,7 @@ class FakeGlpi:
             ("PUT", "/apirest.php/{kind}/{item_id}", self._update),
             ("DELETE", "/apirest.php/{kind}/{item_id}", self._delete),
             ("GET", "/apirest.php/{kind}/{item_id}/{child}", self._children),
-            ("POST", "/front/inventory.php", self.take_inventory),
+            ("POST", "/front/inventory.php", self._inventory),
         )
         for method, path, endpoint in routes:
             api.add_api_route(path, endpoint, methods=[method])
@@ -259,6 +264,11 @@ class FakeGlpi:
         link = {"itemtype": values["itemtype"], "items_id": values["items_id"]}
         self._add("Document_Item", {"documents_id": document, **link})
         return JSONResponse({"id": document, "message": ""}, status_code=201)
+
+    def _inventory(self, request: Request, body: JsonBody) -> JSONResponse:
+        if request.headers.get("Authorization") != f"Basic {self._agent}":
+            return JSONResponse({"status": "error", "message": "Access denied."}, status_code=401)
+        return JSONResponse(self.take_inventory(body))
 
     def take_inventory(self, body: JsonBody) -> Item:
         """What a GLPI Agent sends. A computer is recognised by its serial number."""

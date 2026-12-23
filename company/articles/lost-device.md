@@ -1,5 +1,4 @@
 ---
-topic: security
 audience: staff
 ---
 # Загублено або вкрадено ноутбук чи телефон

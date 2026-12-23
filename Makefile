@@ -102,6 +102,7 @@ node:
 test-desk:
 	@GLPI_TEST_URL="$$(sed -n 's/^OFFICEIT_GLPI_URL=//p' .env)" \
 		GLPI_TEST_PASSWORD="$$(sed -n 's/^OFFICEIT_GLPI_PASSWORD=//p' .env)" \
+		GLPI_TEST_AGENT_PASSWORD="$$(sed -n 's/^OFFICEIT_GLPI_AGENT_PASSWORD=//p' .env)" \
 		uv run pytest tests/contract/test_glpi.py
 
 live:

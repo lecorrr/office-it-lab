@@ -256,11 +256,14 @@ $rules = @(
         Name = 'Агент GLPI'
         Installed = { Get-Service -Name 'glpi-agent' -ErrorAction SilentlyContinue }
         Test = {
-            $server = Get-RegistryValue $AgentSettings 'server'
-            if ($server -ne $standard.inventory_url) { "звітує не туди: $server" }
+            $wrong = $standard.glpi_agent.PSObject.Properties |
+                Where-Object { (Get-RegistryValue $AgentSettings $_.Name) -ne $_.Value }
+            if ($wrong) { "інші налаштування: $($wrong.Name -join ', ')" }
         }
         Fix  = {
-            Write-RegistryValue $AgentSettings 'server' $standard.inventory_url
+            foreach ($option in $standard.glpi_agent.PSObject.Properties) {
+                Write-RegistryValue $AgentSettings $option.Name $option.Value
+            }
             Restart-Service -Name 'glpi-agent'
         }
     }
