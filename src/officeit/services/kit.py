@@ -67,6 +67,9 @@ def standard(
 
 def pack(described: Mapping[str, Any], company: Company, target: Path) -> None:
     guide = company.articles[_ARTICLE]
+    # The agents' password is inside, so the file is for its owner only.
+    target.unlink(missing_ok=True)
+    target.touch(mode=0o600)
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for name in _SCRIPTS:
             _put(archive, name, (KIT / name).read_bytes(), 0o755)

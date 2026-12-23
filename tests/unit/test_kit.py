@@ -21,7 +21,9 @@ MAKSYM = "maksym.rudenko"
 def test_a_kit_for_one_person(company: Company, tmp_path: Path) -> None:
     target = tmp_path / "LT-014.zip"
     wanted = standard(company, "LT-014", company.person(MAKSYM), "secret")
+    target.write_bytes(b"an older one that everybody can read")
     pack(wanted, company, target)
+    assert target.stat().st_mode & 0o077 == 0, "there is a password inside"
     with zipfile.ZipFile(target) as archive:
         modes = {
             entry.filename: stat.filemode(entry.external_attr >> 16) for entry in archive.infolist()

@@ -22,6 +22,7 @@ and solved in time. A topic that keeps growing needs an article or a new piece o
 | `GLPI has no SLA named …` or `ITILCategory` | Renamed or deleted in GLPI: `officeit desk apply` puts it back |
 | `GLPI's clock shows …` | The zone in `glpi/php.ini` is not the one in `telephony.yaml` |
 | The bot does not know somebody | Their `mobile` in `people.yaml` is not the number of their Telegram |
+| Every computer stopped reporting at once | The password in `OFFICEIT_GLPI_AGENT_PASSWORD` was changed. Run the setup script from a new kit on each of them |
 | A file did not get through | GLPI refuses a picture whose name says it is something else. Sending it as a photo helps |
 
 ## Changing it

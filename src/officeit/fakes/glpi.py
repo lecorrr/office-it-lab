@@ -91,7 +91,6 @@ class FakeGlpi:
         now: Callable[[], datetime],
         schedule: Schedule,
     ) -> None:
-        self._basic = base64.b64encode(f"{login}:{password}".encode()).decode()
         self._agent = base64.b64encode(f"agent:{agent_password}".encode()).decode()
         self._login = login
         self._now = now
@@ -99,6 +98,7 @@ class FakeGlpi:
         self._items: dict[str, dict[int, Item]] = {}
         self._last_ids: dict[str, int] = {}
         self.signed_in = 0  # how many sessions there were; only the last one is valid
+        self.set_password(password)
         self.down = False
         self._items["Profile"] = {i: {"id": i, "name": name} for i, name in _PROFILES.items()}
         self.add_user(login, "Admin")
@@ -119,6 +119,11 @@ class FakeGlpi:
             if link["users_id"] == user:
                 link["profiles_id"] = number
         return user
+
+    def set_password(self, password: str) -> None:
+        """Give the integration's account a password, which ends the session it had."""
+        self._basic = base64.b64encode(f"{self._login}:{password}".encode()).decode()
+        self.signed_in += 1
 
     def user(self, login: str) -> int:
         return int(next(item["id"] for item in self.items("User") if item["name"] == login))

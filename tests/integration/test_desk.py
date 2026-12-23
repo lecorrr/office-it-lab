@@ -391,12 +391,25 @@ def test_a_ticket_opened_after_a_call_gets_deadlines_too(desk: Desk) -> None:
 def test_a_message_waits_while_glpi_is_down(desk: Desk) -> None:
     desk.glpi.down = True
     desk.write(TARAS, "Немає інтернету")
-    assert desk.telegram.chat(TARAS).said == []
-    desk.glpi.down = False
     desk.clock.forward(minutes=2)
+    desk.round()
+    (later,) = desk.telegram.chat(TARAS).said
+    assert later.startswith("Отримав. Система звернень зараз не відповідає")
+    desk.glpi.down = False
+    desk.clock.forward(minutes=6)
     desk.round()
     assert desk.said().startswith("Звернення №1 прийнято")
     assert len(desk.tickets()) == 1
+
+
+def test_a_message_waits_while_glpi_refuses_our_password(desk: Desk) -> None:
+    desk.glpi.set_password("changed by somebody")
+    desk.write(TARAS, "Немає інтернету")
+    assert desk.said().startswith("Отримав. Система звернень зараз не відповідає")
+    desk.glpi.set_password(GLPI_PASSWORD)
+    desk.clock.forward(minutes=2)
+    desk.round()
+    assert desk.said().startswith("Звернення №1 прийнято")
 
 
 def test_a_button_pressed_during_an_outage_counts(desk: Desk) -> None:

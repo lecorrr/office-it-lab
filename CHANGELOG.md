@@ -2,8 +2,8 @@
 
 ## 0.2.0 (2026-12-23)
 
-- Help desk: a Telegram bot for the staff and GLPI for the technicians, with topics, deadlines in
-  working time, articles, a card about the person and their computer, and a weekly report. The
+- Help desk: a Telegram bot for the staff and GLPI 12 for the technicians, with topics, deadlines
+  in working time, articles, a card about the person and their computer, and a weekly report. The
   administrator's tasks are tickets there as well.
 - Computers: a kit that checks and sets up Windows and Ubuntu, a morning check of what the GLPI
   agents report, and the company's own RustDesk server.

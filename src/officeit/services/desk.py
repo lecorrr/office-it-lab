@@ -98,7 +98,12 @@ class DeskService:
         elif not message.text and message.file_id is None:
             self._bot.say(message.chat_id, replies.NOTHING_TO_READ)
         else:
-            self._write(self._bot, person, message, repeated=job.attempts > 0)
+            try:
+                self._write(self._bot, person, message, repeated=job.attempts > 0)
+            except (UnavailableError, AuthError):
+                if job.attempts == 0:
+                    self._bot.say(message.chat_id, replies.LATER, reply_to=message.message_id)
+                raise
 
     def _introduce(self, bot: Bot, message: Message, phone: str) -> None:
         number = to_e164(phone)

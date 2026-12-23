@@ -92,8 +92,9 @@ docker compose exec app officeit status
 `127.0.0.1:5060` as `202` with the password from `officeit phones password 202`, and leave the
 option out.
 
-`make desk` adds a real GLPI at http://127.0.0.1:8835 and sets it up; it prints the first password
-of its administrator, `andrii.kravets`, once. Then ask for help as an employee:
+`make desk` adds a real GLPI at http://127.0.0.1:8835 and sets it up, which takes a few minutes the
+first time. It prints the first password of the administrator, `andrii.kravets`, once. Then ask for
+help as an employee:
 
 ```
 docker compose exec app officeit desk write iryna.savchuk "Не друкує принтер"

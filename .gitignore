@@ -12,3 +12,5 @@ __pycache__/
 /out/
 node_modules/
 dist/
+# Kits for new computers have a password inside.
+*.zip
