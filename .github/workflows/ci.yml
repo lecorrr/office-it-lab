@@ -39,6 +39,7 @@ jobs:
       - name: The generated files are up to date
         run: |
           uv run python n8n/build_workflows.py
+          uv run python makecom/build_scenario.py
           uv run officeit crm guide --out docs/uk/nethunt.md
           git diff --exit-code
 

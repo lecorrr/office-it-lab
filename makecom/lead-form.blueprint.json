@@ -1,0 +1,478 @@
+{
+  "name": "Заявка з сайту в NetHunt",
+  "flow": [
+    {
+      "id": 1,
+      "module": "gateway:CustomWebHook",
+      "version": 1,
+      "parameters": {
+        "hook": null,
+        "maxResults": 1
+      },
+      "mapper": {},
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 300,
+          "name": "Website form"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "module": "util:SetVariables",
+      "version": 1,
+      "mapper": {
+        "scope": "roundtrip",
+        "variables": [
+          {
+            "name": "folder",
+            "value": "aa5af4084f3746bb29a29fd6"
+          },
+          {
+            "name": "name",
+            "value": "{{substring(trim(replace(ifempty(1.name; space); \"/[\\x00-\\x1f\\x22\\x5c]+/g\"; space)); 0; 200)}}"
+          },
+          {
+            "name": "typed",
+            "value": "{{replace(ifempty(1.phone; \"-\"); \"/[\\s().-]+/g\"; emptystring)}}"
+          },
+          {
+            "name": "phone",
+            "value": "+{{replace(replace(replace(ifempty(1.phone; \"-\"); \"/[\\s().-]+/g\"; emptystring); \"/^0/\"; \"380\"); \"/^\\+/\"; emptystring)}}"
+          },
+          {
+            "name": "message",
+            "value": "{{substring(replace(ifempty(1.message; \"без повідомлення\"); \"/[\\x00-\\x1f\\x22\\x5c]+/g\"; space); 0; 2000)}}"
+          }
+        ]
+      },
+      "parameters": {},
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 300,
+          "name": "Clean the lead"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "module": "builtin:BasicRouter",
+      "version": 1,
+      "mapper": null,
+      "routes": [
+        {
+          "flow": [
+            {
+              "id": 4,
+              "module": "gateway:WebhookRespond",
+              "version": 1,
+              "mapper": {
+                "status": "422",
+                "body": "{\"errors\": [\"Вкажіть ім'я та телефон повністю, наприклад 067 123 45 67\"]}",
+                "headers": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ]
+              },
+              "filter": {
+                "name": "Чогось бракує",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{2.typed}} {{2.name}}",
+                      "o": "text:notpattern",
+                      "b": "^(\\+?380\\d{9}|0\\d{9}|\\+[1-9]\\d{7,14}) \\S"
+                    }
+                  ]
+                ]
+              },
+              "parameters": {},
+              "metadata": {
+                "designer": {
+                  "x": 900,
+                  "y": 600,
+                  "name": "Ask to correct"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "flow": [
+            {
+              "id": 5,
+              "module": "http:ActionSendDataBasicAuth",
+              "version": 3,
+              "parameters": {
+                "auth": null,
+                "handleErrors": true,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://nethunt.com/api/v1/zapier/searches/find-record/{{2.folder}}",
+                "serializeUrl": false,
+                "method": "get",
+                "headers": [],
+                "qs": [
+                  {
+                    "name": "query",
+                    "value": "Телефон:{{2.phone}}"
+                  },
+                  {
+                    "name": "limit",
+                    "value": "1"
+                  }
+                ],
+                "bodyType": "",
+                "parseResponse": true,
+                "timeout": "",
+                "shareCookies": false,
+                "ca": "",
+                "rejectUnauthorized": true,
+                "followRedirect": true,
+                "useQuerystring": false,
+                "gzip": true,
+                "useMtls": false,
+                "followAllRedirects": false
+              },
+              "onerror": [
+                {
+                  "id": 25,
+                  "module": "builtin:Break",
+                  "version": 1,
+                  "mapper": {
+                    "count": "3",
+                    "retry": true,
+                    "interval": "15"
+                  },
+                  "parameters": {},
+                  "metadata": {
+                    "designer": {
+                      "x": 900,
+                      "y": 150,
+                      "name": "Try again later"
+                    }
+                  }
+                }
+              ],
+              "filter": {
+                "name": "Заявка повна",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{2.typed}} {{2.name}}",
+                      "o": "text:pattern",
+                      "b": "^(\\+?380\\d{9}|0\\d{9}|\\+[1-9]\\d{7,14}) \\S"
+                    }
+                  ]
+                ]
+              },
+              "metadata": {
+                "designer": {
+                  "x": 900,
+                  "y": 0,
+                  "name": "Find the contact"
+                }
+              }
+            },
+            {
+              "id": 6,
+              "module": "builtin:BasicRouter",
+              "version": 1,
+              "mapper": null,
+              "routes": [
+                {
+                  "flow": [
+                    {
+                      "id": 7,
+                      "module": "http:ActionSendDataBasicAuth",
+                      "version": 3,
+                      "parameters": {
+                        "auth": null,
+                        "handleErrors": true,
+                        "useNewZLibDeCompress": true
+                      },
+                      "mapper": {
+                        "url": "https://nethunt.com/api/v1/zapier/actions/create-comment/{{5.data[].recordId}}",
+                        "serializeUrl": false,
+                        "method": "post",
+                        "headers": [],
+                        "qs": [],
+                        "bodyType": "raw",
+                        "parseResponse": true,
+                        "timeout": "",
+                        "shareCookies": false,
+                        "ca": "",
+                        "rejectUnauthorized": true,
+                        "followRedirect": true,
+                        "useQuerystring": false,
+                        "gzip": true,
+                        "useMtls": false,
+                        "followAllRedirects": false,
+                        "contentType": "application/json",
+                        "data": "{\"text\": \"Заявка з сайту: {{2.message}}\"}"
+                      },
+                      "onerror": [
+                        {
+                          "id": 27,
+                          "module": "builtin:Break",
+                          "version": 1,
+                          "mapper": {
+                            "count": "3",
+                            "retry": true,
+                            "interval": "15"
+                          },
+                          "parameters": {},
+                          "metadata": {
+                            "designer": {
+                              "x": 1500,
+                              "y": -150,
+                              "name": "Try again later"
+                            }
+                          }
+                        }
+                      ],
+                      "filter": {
+                        "name": "Контакт уже є",
+                        "conditions": [
+                          [
+                            {
+                              "a": "id:{{5.data[].recordId}}",
+                              "o": "text:pattern",
+                              "b": "^id:\\S"
+                            }
+                          ]
+                        ]
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1500,
+                          "y": -300,
+                          "name": "Note the request"
+                        }
+                      }
+                    },
+                    {
+                      "id": 8,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "mapper": {
+                        "status": "200",
+                        "body": "{\"status\": \"known\"}",
+                        "headers": [
+                          {
+                            "key": "Content-Type",
+                            "value": "application/json"
+                          }
+                        ]
+                      },
+                      "parameters": {},
+                      "metadata": {
+                        "designer": {
+                          "x": 1800,
+                          "y": -300,
+                          "name": "Known client"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 9,
+                      "module": "http:ActionSendDataBasicAuth",
+                      "version": 3,
+                      "parameters": {
+                        "auth": null,
+                        "handleErrors": true,
+                        "useNewZLibDeCompress": true
+                      },
+                      "mapper": {
+                        "url": "https://nethunt.com/api/v1/zapier/actions/create-record/{{2.folder}}",
+                        "serializeUrl": false,
+                        "method": "post",
+                        "headers": [],
+                        "qs": [],
+                        "bodyType": "raw",
+                        "parseResponse": true,
+                        "timeout": "",
+                        "shareCookies": false,
+                        "ca": "",
+                        "rejectUnauthorized": true,
+                        "followRedirect": true,
+                        "useQuerystring": false,
+                        "gzip": true,
+                        "useMtls": false,
+                        "followAllRedirects": false,
+                        "contentType": "application/json",
+                        "data": "{\"timeZone\": \"Europe/Kyiv\", \"fields\": {\"Name\": \"{{2.name}}\", \"Телефон\": \"{{2.phone}}\", \"Менеджер\": \"olena.kovalchuk@autolan.example\", \"Джерело\": \"Сайт\"}}"
+                      },
+                      "onerror": [
+                        {
+                          "id": 29,
+                          "module": "builtin:Break",
+                          "version": 1,
+                          "mapper": {
+                            "count": "3",
+                            "retry": true,
+                            "interval": "15"
+                          },
+                          "parameters": {},
+                          "metadata": {
+                            "designer": {
+                              "x": 1500,
+                              "y": 300,
+                              "name": "Try again later"
+                            }
+                          }
+                        }
+                      ],
+                      "filter": {
+                        "name": "Контакту ще немає",
+                        "conditions": [
+                          [
+                            {
+                              "a": "id:{{5.data[].recordId}}",
+                              "o": "text:notpattern",
+                              "b": "^id:\\S"
+                            }
+                          ]
+                        ]
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1500,
+                          "y": 150,
+                          "name": "Create the contact"
+                        }
+                      }
+                    },
+                    {
+                      "id": 10,
+                      "module": "http:ActionSendDataBasicAuth",
+                      "version": 3,
+                      "parameters": {
+                        "auth": null,
+                        "handleErrors": true,
+                        "useNewZLibDeCompress": true
+                      },
+                      "mapper": {
+                        "url": "https://nethunt.com/api/v1/zapier/actions/create-comment/{{9.data.recordId}}",
+                        "serializeUrl": false,
+                        "method": "post",
+                        "headers": [],
+                        "qs": [],
+                        "bodyType": "raw",
+                        "parseResponse": true,
+                        "timeout": "",
+                        "shareCookies": false,
+                        "ca": "",
+                        "rejectUnauthorized": true,
+                        "followRedirect": true,
+                        "useQuerystring": false,
+                        "gzip": true,
+                        "useMtls": false,
+                        "followAllRedirects": false,
+                        "contentType": "application/json",
+                        "data": "{\"text\": \"Заявка з сайту: {{2.message}}\"}"
+                      },
+                      "onerror": [
+                        {
+                          "id": 30,
+                          "module": "builtin:Break",
+                          "version": 1,
+                          "mapper": {
+                            "count": "3",
+                            "retry": true,
+                            "interval": "15"
+                          },
+                          "parameters": {},
+                          "metadata": {
+                            "designer": {
+                              "x": 1800,
+                              "y": 300,
+                              "name": "Try again later"
+                            }
+                          }
+                        }
+                      ],
+                      "metadata": {
+                        "designer": {
+                          "x": 1800,
+                          "y": 150,
+                          "name": "Note the first request"
+                        }
+                      }
+                    },
+                    {
+                      "id": 11,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "mapper": {
+                        "status": "201",
+                        "body": "{\"status\": \"created\"}",
+                        "headers": [
+                          {
+                            "key": "Content-Type",
+                            "value": "application/json"
+                          }
+                        ]
+                      },
+                      "parameters": {},
+                      "metadata": {
+                        "designer": {
+                          "x": 2100,
+                          "y": 150,
+                          "name": "New client"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "parameters": {},
+              "metadata": {
+                "designer": {
+                  "x": 1200,
+                  "y": 0,
+                  "name": "Is it known"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "parameters": {},
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 300,
+          "name": "Is it complete"
+        }
+      }
+    }
+  ],
+  "metadata": {
+    "instant": true,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": true,
+      "freshVariables": false
+    },
+    "designer": {
+      "orphans": []
+    }
+  }
+}

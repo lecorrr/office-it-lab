@@ -113,6 +113,14 @@ def crm_check() -> None:
         raise typer.Exit(code=1 if any(item.breaks for item in drift) else 0)
 
 
+@crm.command("folders")
+def crm_folders() -> None:
+    """List the folders with their ids, which n8n and Make ask for."""
+    with _office() as office:
+        for name, folder_id in office.crm.folder_ids().items():
+            print(f"{folder_id}  {name}")
+
+
 @crm.command("guide")
 def crm_guide(out: Annotated[Path | None, typer.Option(help="Write to this file.")] = None) -> None:
     """Print how to set the workspace up by hand, in Ukrainian."""

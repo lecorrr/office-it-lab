@@ -1,0 +1,65 @@
+# The website form in Make
+
+The same job as [the form in n8n](../n8n/workflows/lead-form.json), for a company that does not want
+to run n8n on a server of its own. A lead from the website is checked, the contact is found or
+created in NetHunt, and the message is left on it.
+
+```mermaid
+flowchart LR
+  form["Website form"] --> clean["Clean the lead"] --> complete{"Is it complete"}
+  complete -- no --> back["422: what to correct"]
+  complete -- yes --> find["Find the contact"] --> known{"Is it known"}
+  known -- yes --> note["Note the request"] --> ok["200: known"]
+  known -- no --> create["Create the contact"] --> first["Note the first request"] --> new["201: created"]
+```
+
+## Putting it into an account
+
+1. Print the ids of your folders, and write the scenario for the one with the contacts:
+
+   ```
+   uv run officeit crm folders
+   uv run python makecom/build_scenario.py --folder ID --out out/lead-form.json
+   ```
+
+2. In Make create a scenario and import `out/lead-form.json` from the editor's three dots.
+3. Open "Website form", create a webhook, and add an API key to it. The website sends the key in the
+   `x-make-apikey` header, so that knowing the address is not enough to fill the CRM with rubbish.
+4. Open "Find the contact" and create a keychain from the email you sign in to NetHunt with and the
+   API key from its settings. Choose the same keychain in the other three requests.
+5. Switch the scenario on and send a lead:
+
+   ```
+   curl -i 'https://hook.eu1.make.com/YOUR-WEBHOOK' \
+     -H 'x-make-apikey: YOUR-KEY' -H 'Content-Type: application/json' \
+     -d '{"name": "Онисько Марта", "phone": "050 111 22 44", "message": "Потрібен автовоз"}'
+   ```
+
+   The first time it answers `201 {"status": "created"}`, the second time `200 {"status": "known"}`,
+   and without a phone `422` with the reason.
+
+## Where it differs from n8n
+
+- Make has no function that escapes text for JSON, so quotes, backslashes and line breaks in what
+  the client wrote become spaces.
+- A scenario that starts with a webhook is
+  [switched off by its first error](https://help.make.com/scenario-settings). Here a request that
+  NetHunt does not answer goes to "Try again later" instead: Make stores the run and repeats it
+  three times, a quarter of an hour apart.
+- That has a price. If NetHunt saved a contact and its answer was lost on the way, the repeat makes
+  a second one. `officeit crm audit` names both.
+- "Process data in order" is off, because a stored run would hold back every lead after it.
+- Make charges for every module that runs. A new client takes six, a known one five.
+
+Make has ready modules for NetHunt as well. The scenario sends plain requests instead, because those
+can be tried here without an account.
+
+## What was checked, and what was not
+
+`tests/makecom` runs the file against the stand-in for NetHunt and checks the same promises as
+`tests/n8n`, and what happens while NetHunt is down. It does so with a small runner written from
+Make's documentation, which refuses anything it does not know. **The file has not been imported into
+Make itself yet**: that is a step in [the first run on real accounts](../docs/runbooks/live.md).
+
+`lead-form.blueprint.json` is written by `build_scenario.py`, which takes the names of the fields
+from `company/nethunt.yaml`. Change the script, not the file.

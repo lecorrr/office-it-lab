@@ -50,6 +50,9 @@ class CrmService:
         self.remember(folder, updated)
         return updated
 
+    def folder_ids(self) -> dict[str, str]:
+        return self._nethunt.folders()
+
     def check(self) -> tuple[Drift, ...]:
         live = {name: self._nethunt.fields(name) for name in self._nethunt.folders()}
         return find_drift(self._company.crm, live)

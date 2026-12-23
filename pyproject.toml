@@ -77,7 +77,7 @@ extend-immutable-calls = ["typer.Option", "typer.Argument"]
 strict = true
 python_version = "3.13"
 plugins = ["pydantic.mypy"]
-files = ["src", "tests", "n8n/build_workflows.py"]
+files = ["src", "tests", "makecom/build_scenario.py", "n8n/build_workflows.py"]
 
 [tool.pydantic-mypy]
 init_forbid_extra = true

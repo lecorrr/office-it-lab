@@ -9,6 +9,7 @@ from pydantic import SecretStr
 from typer.testing import CliRunner
 
 from officeit import __version__, cli
+from officeit.fakes.nethunt import folder_id
 from officeit.fakes.world import serving
 from tests.integration.conftest import Lab, Run, commands
 
@@ -46,6 +47,7 @@ def test_the_plan_can_look_ahead(run: Run) -> None:
 
 def test_the_crm_commands(run: Run, lab: Lab, tmp_path: Path) -> None:
     assert run("crm", "check").exit_code == 0
+    assert f"{folder_id('contacts')}  Контакти" in run("crm", "folders").output
     lab.world.nethunt.folders[0].fields.remove("ЄДРПОУ")
     broken = run("crm", "check")
     assert (broken.exit_code, "ПОМИЛКА  Компанії / ЄДРПОУ" in broken.output) == (1, True)
