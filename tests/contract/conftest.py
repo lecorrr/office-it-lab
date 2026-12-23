@@ -27,7 +27,7 @@ def office(
     if request.param == "real":
         settings = load_settings()
         assert "127.0.0.1" not in settings.nethunt_url + settings.finmap_url, (
-            "delete OFFICEIT_NETHUNT_URL and OFFICEIT_FINMAP_URL from .env to reach the real ones"
+            "empty OFFICEIT_NETHUNT_URL= and OFFICEIT_FINMAP_URL= in .env to reach the real ones"
         )
         settings.data_dir = folder
         office = Office(settings, company=company)

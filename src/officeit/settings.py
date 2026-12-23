@@ -12,7 +12,10 @@ _NOT_SET = SecretStr("")
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="OFFICEIT_", env_file=".env", extra="ignore")
+    # An empty line in .env means the default: for an address, the service itself.
+    model_config = SettingsConfigDict(
+        env_prefix="OFFICEIT_", env_file=".env", env_ignore_empty=True, extra="ignore"
+    )
 
     company_dir: Path = Path("company")
     data_dir: Path = Path("var")

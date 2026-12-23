@@ -1,6 +1,7 @@
 """The rules of the help desk: topics, tickets, texts, computers and who works in GLPI."""
 
 import json
+import re
 import subprocess
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -12,6 +13,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
+from officeit.adapters import finmap, google, nethunt, telegram
 from officeit.core.access import Action, Actual, DeskUser, System, make_plan, review
 from officeit.core.company import Company
 from officeit.core.computers import Computer, Disk, Os, Package, Program, review_computer
@@ -21,6 +23,7 @@ from officeit.errors import ConfigError
 from officeit.services.desk_console import DeskSecrets, console_script
 from officeit.services.desk_report import describe_tickets
 from officeit.services.sorting import interval, load_cases
+from officeit.settings import Settings
 from officeit.store import KnownTicket
 from tests.conftest import ROOT, TODAY
 
@@ -366,3 +369,18 @@ def test_an_old_env_gets_what_it_lacks(folder: Path) -> None:
     assert (values["OFFICEIT_HOOK_TOKEN"], values["OFFICEIT_SIP_PORT"]) == ("mine", "5070")
     assert len(values["OFFICEIT_GLPI_PASSWORD"]) == 48
     assert values["OFFICEIT_GLPI_LOGIN"] == "officeit"
+
+
+def test_an_empty_address_means_the_service_itself_and_stays_empty(folder: Path) -> None:
+    _make_env(folder)
+    env = folder / ".env"
+    services = {"NETHUNT": nethunt, "FINMAP": finmap, "GOOGLE": google, "TELEGRAM": telegram}
+    text = env.read_text()
+    for name in services:
+        assert "127.0.0.1" in getattr(Settings(_env_file=env), f"{name.lower()}_url")
+        text = re.sub(rf"(?m)^(OFFICEIT_{name}_URL=).+$", r"\1", text)
+    env.write_text(text)
+    _make_env(folder)
+    settings = Settings(_env_file=env)
+    for name, service in services.items():
+        assert getattr(settings, f"{name.lower()}_url") == service.BASE_URL
