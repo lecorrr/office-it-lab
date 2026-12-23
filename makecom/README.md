@@ -15,19 +15,24 @@ flowchart LR
 
 ## Putting it into an account
 
-1. Print the ids of your folders, and write the scenario for the one with the contacts:
+1. Print the ids of your folders, and write the scenario for the one with the contacts and for the
+   NetHunt user who takes new leads:
 
    ```
    uv run officeit crm folders
-   uv run python makecom/build_scenario.py --folder ID --out out/lead-form.json
+   uv run python makecom/build_scenario.py --folder ID --manager EMAIL --out out/lead-form.json
    ```
+
+   After `make live` the file is there already.
 
 2. In Make create a scenario and import `out/lead-form.json` from the editor's three dots.
 3. Open "Website form", create a webhook, and add an API key to it. The website sends the key in the
    `x-make-apikey` header, so that knowing the address is not enough to fill the CRM with rubbish.
-4. Open "Find the contact" and create a keychain from the email you sign in to NetHunt with and the
-   API key from its settings. Choose the same keychain in the other three requests.
-5. Switch the scenario on and send a lead:
+4. Open "Find the contact" and create a keychain of the type API key. The key is the word `Bearer`, a
+   space and a token from NetHunt's Settings, API & MCP; it goes into the header, under the name
+   `Authorization`. Choose the same keychain in the other three requests.
+5. Switch the scenario on, and run `make live-form`, which asks for the webhook's address and key
+   and tries it from all sides. Or send a lead yourself:
 
    ```
    curl -i 'https://hook.eu1.make.com/YOUR-WEBHOOK' \

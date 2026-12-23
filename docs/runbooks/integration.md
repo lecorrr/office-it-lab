@@ -7,15 +7,20 @@ up on, with the reason.
 |---|---|
 | `401` or `403` from NetHunt or Finmap | The key was changed or revoked. Put the new one in `.env`, `docker compose up --detach app`, then `officeit retry` |
 | `NetHunt has no folder «...»` | Somebody renamed or closed it. `officeit crm check` says which |
-| `400` with a field name | A field was renamed in NetHunt. Rename it back, or change its `name` in `nethunt.yaml` |
+| `NetHunt has no field «...»` | A field was renamed or deleted in NetHunt. Rename it back, or change its `name` in `nethunt.yaml`. `officeit crm apply` creates one that is gone |
+| `400` from NetHunt with a field name | The field does not take the value: an option is missing, or the manager is not a user of the workspace |
 | `Finmap has no accounts entry «...»` | The account or category was renamed in Finmap. The same in `finance.yaml` |
 | `no answer`, `503` | Their side is down. Nothing to do: it keeps trying for two days |
 
 `officeit retry` puts everything back in the queue. It is always safe: writes that may have
 happened are looked up first.
 
-**The month's requests are running out.** `Запити до NetHunt` shows how many are used. Copies and
-audits stop by themselves at 80%. If calls alone use them up, the company needs a larger plan.
+**The week's requests are running out.** `Запити до NetHunt` shows how many are used. Copies and the
+question what has changed stop by themselves at 80%. `OFFICEIT_NETHUNT_POLL_MIN` makes that question
+rarer. If calls alone use them up, the company needs a larger plan.
+
+**A change in NetHunt has not arrived.** The program asks every five minutes. `officeit crm refresh`
+copies everything now.
 
 **A payment is on the wrong deal.** `officeit money review` lists the ones waiting for a decision,
 and `officeit money assign PAYMENT DEAL` moves one, also from a wrong deal to the right one.

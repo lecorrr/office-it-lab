@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.0 (2026-12-23)
+
+- NetHunt: its public API v2 instead of the one made for Zapier, because the tokens that NetHunt
+  gives out today work with v2 only. One token takes the place of the email and the key.
+- `officeit crm apply` creates the folders, fields and options that NetHunt lacks, and
+  `officeit crm plan` shows them first. `officeit crm check` now also reports a wrong type, a missing
+  option and a link to the wrong folder.
+- Changes in NetHunt arrive within five minutes without its workflows, which only the larger plans
+  have. Requests are counted by the week, as the plans do.
+- `officeit money setup` creates the categories of income that Finmap lacks.
+- n8n: the node works with API v2. It finds records by a field, clears fields, and writes numbers,
+  dates and yes-or-no fields the way NetHunt wants them; its trigger can tell what was changed.
+- Make: the scenario works with API v2 as well.
+- Real accounts: `make live-keys`, `make live`, `make live-bot` and `make live-form` replace most of
+  the checklist.
+- Upgrading: `make env`, then `make up`, and `make n8n` where n8n is used. For a real NetHunt put a
+  token from Settings, API & MCP into `OFFICEIT_NETHUNT_API_KEY`. `OFFICEIT_NETHUNT_EMAIL` and
+  `OFFICEIT_NETHUNT_MONTHLY_CALLS` are not read any more. The database changes itself.
+
 ## 0.3.0 (2026-12-23)
 
 - Help desk: a local model can choose the topic of a request. `make eval` measures it against plain

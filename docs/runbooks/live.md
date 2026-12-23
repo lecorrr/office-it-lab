@@ -2,83 +2,78 @@
 
 Everything here was built against stand-ins, written from the documentation of the services they
 stand for. This page takes the project to real accounts and settles
-[what is assumed](../../ARCHITECTURE.md#what-is-assumed). NetHunt's trial lasts 14 days, so begin
-when there is time to finish.
+[what is assumed](../../ARCHITECTURE.md#what-is-assumed). The trials are short, NetHunt's 14 days and
+Finmap's 7, so begin when there is time to finish.
 
-Use accounts made for this, not your own: NetHunt works inside a Gmail mailbox and asks for access
-to it.
+Use accounts made for this, not your own: NetHunt signs in with Google and asks for access to the
+mailbox.
 
 ## 1. What to sign up for
 
 | Service | What to do there | What to take away |
 |---|---|---|
-| NetHunt | Sign up with the new Google account | Its email, and the API key from the settings ([where](https://help.nethunt.com/en/articles/4260105-where-to-get-nethunt-api-key)) |
-| Finmap | Sign up. Create the account and the categories of `company/finance.yaml` under the same names, in hryvnias | The API key from the settings |
-| Telegram | `/newbot` at @BotFather. Make a group for the administrators and add the bot | The bot's token. The group's id is `chat.id` in `https://api.telegram.org/botTOKEN/getUpdates` right after the bot was added |
+| NetHunt | Sign up. Nothing has to be set up by hand | A token: Settings, API & MCP, Create token |
+| Finmap | Sign up, and create one account in hryvnias if there is none. Any name will do | An API key: Settings, API |
+| Telegram | `/newbot` at @BotFather | The bot's token |
 | Make | Sign up | Nothing yet |
 
-## 2. The CRM
-
-Create the three folders with their fields by [the guide](../uk/nethunt.md), sections 1 to 3. Roles
-need colleagues and the automations need a public address, so sections 4 and 5 can wait.
-
-## 3. The keys
+## 2. The keys
 
 ```
-cp .env .env.stand-ins
+make live-keys
 ```
 
-In `.env` put the real `OFFICEIT_NETHUNT_EMAIL`, `OFFICEIT_NETHUNT_API_KEY` and
-`OFFICEIT_FINMAP_API_KEY`, and leave `OFFICEIT_NETHUNT_URL=` and `OFFICEIT_FINMAP_URL=` empty. Do not
-delete these two lines: the next `make env` would put the stand-ins back. Git ignores both files.
+It asks for the keys, does not show them, and keeps them in `.env.live`, which Git ignores. The
+stand-ins in `.env` stay as they are.
 
-## 4. The assumptions
+## 3. NetHunt and Finmap
 
 ```
-uv run officeit crm check
 make live
 ```
 
-The first names every folder and field that is missing or called something else. The second creates a
-contact, a deal and a planned income, checks what the integration relies on, and deletes them again.
+It creates the three folders with their fields and the categories of income, and then two companies,
+a contact, two deals and three incomes for «Перевірка інтеграції». On these it checks everything
+that the integration relies on, takes one invoice from NetHunt to Finmap and back, and deletes them
+again. It takes a minute or two, because NetHunt's smaller plans allow 60 requests a minute. Run it as
+often as needed: what is there already is not created twice.
+
+At the end it prints what the documentation does not say and the services do. `out/live.log` has
+every request with its answer, without the keys.
 
 A test that fails here and passes on the stand-in means that the documentation was read wrongly.
 Correct the stand-in in `src/officeit/fakes/` first, so that the same test fails without an account
 too, and then the adapter until both pass.
 
-## 5. One invoice from beginning to end
+## 4. The bot
 
-1. In NetHunt create a deal in the stage «Рахунок виставлено» with a company, a service, an amount,
-   an invoice number, a date to pay by, and yourself as the manager.
-2. Tell the program:
+```
+make live-bot
+```
 
-   ```
-   uv run officeit crm refresh
-   uv run officeit money reconcile
-   ```
+It asks for your phone number, because the bot serves nobody it does not know, and says what to do
+on the phone: share the number, write, send a photo, press a button. The technician and GLPI are
+played by a stand-in, so Docker is not needed.
 
-   The income is now planned in Finmap for the same amount and date.
-3. In Finmap confirm that income as received, and run `uv run officeit money reconcile` again. The
-   deal in NetHunt moves to «Оплачено», and the amount is under «Сплачено».
+## 5. The form in Make
 
-## 6. The bot
+`make live` has written the scenario for your workspace to `out/lead-form.json`.
+[makecom/README.md](../../makecom/README.md) says how to import it. Then
 
-Put the token and the group's id into `OFFICEIT_TELEGRAM_BOT_TOKEN` and `OFFICEIT_TELEGRAM_CHAT_ID`,
-and leave `OFFICEIT_TELEGRAM_URL=` empty. In `company/people.yaml` give one of the invented people your
-own number as `mobile`, and do not commit that line. Then `make desk`, and write to the bot from your
-phone. It asks for the number, opens a ticket in GLPI, and brings the technician's answer back.
+```
+make live-form
+```
 
-## 7. The form in Make
+sends a new lead, the same one again, one without a phone and one without the key, and looks in
+NetHunt for what became of them.
 
-[makecom/README.md](../../makecom/README.md) has the steps. Send a new lead, the same one again, and
-one without a phone.
-
-## 8. Afterwards
+## 6. Afterwards
 
 - In the README say in place of "not run yet" when it ran, what was checked, and what turned out
   different.
-- Delete the API keys in NetHunt and Finmap, `/revoke` the bot's token, and delete the webhook in
-  Make.
-- `mv .env.stand-ins .env` brings the stand-ins back, and `git checkout company/people.yaml` takes
-  your number out.
+- Delete the token in NetHunt and the key in Finmap, `/revoke` the bot's token, delete the webhook in
+  Make, and `rm .env.live`.
 - End the trials before they turn into subscriptions.
+
+For a company that stays with these services, the same keys go into `.env`, with the addresses of the
+stand-ins left empty, and `officeit crm apply` and `officeit money setup` prepare its accounts.

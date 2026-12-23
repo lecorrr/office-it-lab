@@ -1,6 +1,6 @@
 {
 	"name": "n8n-nodes-nethunt",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "n8n node for NetHunt CRM: records, comments, call logs and a polling trigger",
 	"license": "MIT",
 	"homepage": "https://github.com/lecorrr/office-it-lab/tree/main/n8n/nodes-nethunt",

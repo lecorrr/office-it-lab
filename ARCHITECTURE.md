@@ -64,8 +64,10 @@ closes its ticket.
 
 | Decision | Reason |
 |---|---|
-| NetHunt is copied once a day and then kept fresh by its own workflows, not polled | Plans limit API requests per month. Polling three folders every minute would need about 130,000; this needs about 90 for the copies plus one or two per call and per changed deal. `officeit status` shows the count, and copies stop at 80% so that calls and payments still get through |
-| A write that got no answer is looked up before it is repeated | NetHunt has no idempotency keys. Every call log carries a marker such as `[pbx 1797900000.1]`, and a retry searches for it first |
+| NetHunt is copied once a day and asked every five minutes what has changed | Its workflows can report a change at once, but they come with the larger plans only and need an address that is open to the internet. The question costs two requests, about 4,000 a week, of the 20,000 that the smallest plan has. `officeit status` shows the count, and at 80% the copies and the questions stop so that calls and payments still get through. With workflows in place `OFFICEIT_NETHUNT_POLL_MIN=0` ends the asking |
+| Values follow the fields as the workspace has them, not as `nethunt.yaml` describes them | A field keeps its id when somebody renames it, so an integration that is running goes on working. NetHunt converts nothing: a date has to be midnight in UTC, a company its id, and a field that holds several phones gets a list |
+| `crm apply` creates, and never renames, retypes or deletes | A workspace is full of other people's work. What differs is reported by `crm check`, and a person decides |
+| A write that got no answer is looked up before it is repeated | NetHunt has no idempotency keys. A contact is looked for by its number, and every call log carries a marker such as `[pbx 1797900000.1]`, which a retry looks for on the client's card first |
 | Before a planned income is changed or deleted, Finmap is asked whether it is still only planned | The accountant may have confirmed it a minute ago, and a manager edits the deal before the webhook arrives. Without the question the edit would delete money that was received; with it, the money is counted. Finmap has no conditional delete, so a gap of a few hundred milliseconds remains |
 | The PBX hands calls over as files | A PBX that posts to a web service loses the calls that end while it is down |
 | Access in NetHunt and Finmap is a task for a person | Neither has an API for users. The task stays in the plan until somebody confirms it, so it cannot be forgotten quietly |
@@ -105,27 +107,30 @@ recordings stay on the internal network; a reverse proxy in front should forward
 
 ## What is assumed
 
-NetHunt's and Finmap's documentation leaves these open. `make live` settles them against real
+The documentation of NetHunt and Finmap leaves these open. `make live` settles them against real
 accounts, and a wrong one means a small change in one adapter:
 
-- NetHunt's user field holds the person's email address.
-- A date field accepts `2026-12-31` and comes back as a date or a moment in UTC.
-- Listing records created since the year 2000 returns the whole folder in one answer.
-- An unknown field name is refused and not ignored.
-- NetHunt's workflow can put the record's id into the body of an API call. If it cannot, changes
-  arrive with the next morning's copy instead of at once.
-- Finmap's operation list includes `comment` and `externalId`, and an operation dated in the
-  future is not `approved`.
+- What was created a moment ago can be found within a minute, by its number and by its name. A
+  repeated attempt comes a minute later and depends on it.
+- None of the names in `nethunt.yaml` is reserved by NetHunt.
+- The field that every record is called by is labelled «Name». The program does not mind another
+  label, but the workflow for n8n and the scenario for Make would.
+- What NetHunt does with a manager who is not a user of the workspace, and with an option that is
+  not in the list. If it refuses them, the call waits in `officeit status` with the reason.
+- Finmap's operation list includes `comment` and `externalId`, an operation dated in the future is
+  not `approved`, and one that is moved to today is.
+- NetHunt's workflow can put the record's id into the body of an API call. This one only a larger
+  plan can settle. If it cannot, changes arrive within five minutes, as they do without workflows.
 
 One more takes two days to settle, so `make live` cannot: that a planned income stays planned when
 its day comes. The morning round moves overdue plans to the next day, so this matters only if the
 integration was down on that day. If Finmap confirms such plans by itself, unpaid invoices would
 then look paid, and plans need a date further ahead.
 
-About computers, two things have not been seen on real hardware yet: BitLocker with a TPM, and
-RustDesk through the company's server between two networks. The bot has only talked to a stand-in
-for Telegram, and the scenario for Make has only been run by a runner written from Make's
-documentation. [The first run on real accounts](docs/runbooks/live.md) goes through all of it.
+The bot has only talked to a stand-in for Telegram, and the scenario for Make has only been run by a
+runner written from Make's documentation. [The first run on real accounts](docs/runbooks/live.md)
+goes through these as well. About computers, two things have not been seen on real hardware yet:
+BitLocker with a TPM, and RustDesk through the company's server between two networks.
 
 The setup itself has one known limit: a call that a manager transfers to a colleague is recorded
 under whoever answered first.
@@ -134,6 +139,7 @@ under whoever answered first.
 
 - **A new role:** a block in `company/access.yaml`. Everything else follows.
 - **A field renamed in NetHunt:** its `name` in `company/nethunt.yaml`. The code uses the keys.
+- **A new field or folder in the CRM:** a line in `company/nethunt.yaml`, then `officeit crm apply`.
 - **A new department on the phone:** a queue in `company/telephony.yaml`, a digit in `menu`, and
   the queue in the roles that answer it. `make up` speaks the new announcements.
 - **A new topic for the help desk:** a block in `company/support.yaml`, where the model reads

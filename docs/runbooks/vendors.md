@@ -3,7 +3,7 @@
 | Vendor | For | Before writing to them |
 |---|---|---|
 | Telephony provider | Calls do not arrive or drop | An internal call works, so the PBX is fine |
-| NetHunt | A workflow does not fire, the API answers 5xx | `officeit crm check` is clean |
+| NetHunt | The API answers 5xx, a workflow does not fire | `officeit crm check` is clean. Send the `traceId` from the answer |
 | Finmap | Webhooks or bank feeds stop | `officeit money reconcile` still reads payments |
 | Google Workspace | Sign-in or mail for everybody | https://www.google.com/appsstatus |
 

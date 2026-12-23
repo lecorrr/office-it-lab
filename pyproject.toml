@@ -1,6 +1,6 @@
 [project]
 name = "office-it-lab"
-version = "0.3.0"
+version = "0.4.0"
 description = "The IT department of a small B2B company as code: people and access, NetHunt CRM, telephony and Finmap"
 readme = "README.md"
 license = "MIT"

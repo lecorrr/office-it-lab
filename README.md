@@ -44,7 +44,7 @@ flowchart LR
 | A client calls | The PBX asks whose client it is and rings that manager first, then the department. New callers get a voice menu in Ukrainian. The call and its recording appear on the client's card in NetHunt |
 | Nobody answers | The client is owed a call back within 15 working minutes. If it does not happen, the head of the department hears about it in Telegram, once |
 | An invoice is issued | Finmap expects the money. When the bank reports it, the deal is marked as paid; part payments leave the rest expected. A payment that could belong to two deals is never guessed: a person is asked |
-| The CRM drifts or fills with junk | `officeit crm check` compares the live workspace with its description; `officeit crm audit` finds duplicates, wrong numbers, forgotten deals and records without an owner |
+| The CRM is set up, drifts or fills with junk | `officeit crm apply` creates the folders and fields that NetHunt lacks. `officeit crm check` compares the live workspace with its description, and `officeit crm audit` finds duplicates, wrong numbers, forgotten deals and records without an owner |
 | A lead comes from the website | n8n checks it, finds or creates the contact and leaves the message on it. [The same form for Make](makecom) is ready to import |
 
 What the technician sees when Iryna writes to the bot that her client cannot hear her. The card in
@@ -116,7 +116,7 @@ http://127.0.0.1:8833; it builds the NetHunt node first, which takes Node 22.18 
 | The form in Make | A small runner written from Make's documentation, with the stand-in for NetHunt. **Not imported into Make yet** |
 | Topics of requests | `make eval` counts how many of 76 requests get the right one. Words alone manage 29 (38%, 95% interval 28 to 49%). **The model is not measured yet**. The requests are invented, and were written before any model saw them |
 | NetHunt, Finmap, Google | Stand-ins written from the published API documentation, over real HTTP. They lose answers, throttle and forget webhooks on purpose |
-| The assumptions behind the stand-ins | `make live` runs the same contract tests against the real NetHunt and Finmap. **Not run yet**: it needs accounts with both. [ARCHITECTURE.md](ARCHITECTURE.md#what-is-assumed) lists what it will settle, and [the checklist](docs/runbooks/live.md) says how |
+| The assumptions behind the stand-ins | `make live` sets up a real NetHunt and a real Finmap and runs the same contract tests there, with one invoice from beginning to end. **Not run yet**: it needs accounts with both. [ARCHITECTURE.md](ARCHITECTURE.md#what-is-assumed) lists what it will settle, and [the checklist](docs/runbooks/live.md) says how |
 | The whole stack | CI builds the images, starts them and calls the office |
 
 `make check` runs formatting, lint, import rules, strict types, the tests and a coverage floor.
