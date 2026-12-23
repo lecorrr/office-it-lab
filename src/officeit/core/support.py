@@ -30,6 +30,7 @@ class Level(Model):
 
 class Topic(Model):
     name: str
+    about: str = ""  # what belongs here, for the model that sorts requests
     level: Slug
     words: tuple[str, ...] = ()
     article: Slug | None = None

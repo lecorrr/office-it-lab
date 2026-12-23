@@ -7,49 +7,58 @@ levels:
   normal: {name: Звичайно, answer_min: 60, solve_min: 480, urgency: 3}
   planned: {name: Планово, answer_min: 240, solve_min: 1620, urgency: 2}
 
-# What people write about. `words` are beginnings of words: "дзвін" finds "дзвінок" and "дзвінки".
-# The topic with the most of them wins, and of equal ones the first.
+# What people write about. A language model picks the topic by `about`, when there is one. `words`
+# do it without a model. They are beginnings of words: "дзвін" finds "дзвінок" and "дзвінки". The
+# topic with the most of them wins, and of equal ones the first.
 topics:
   security:
     name: Безпека
+    about: підозрілі листи, дзвінки й посилання, віруси, чужий вхід в обліковий запис, загублена або вкрадена техніка
     level: urgent
     words: [вірус, підозріл, шахра, фішинг, злама, вкра, загуби, загубл]
     article: suspicious-letter
   telephony:
     name: Телефонія
+    about: робочі дзвінки, зв'язок і звук у розмові, програма для дзвінків, внутрішні номери, записи розмов
     level: urgent
     words: [телефон, дзвін, дзвон, додзвон, передзвон, зателефон, гарнітур, навушник, мікрофон, звук, не чу, linphone]
     article: no-sound
   nethunt:
     name: NetHunt
+    about: робота в CRM, тобто картки клієнтів, угоди, стадії, поля, звіти, передача клієнтів між менеджерами
     level: normal
     words: [nethunt, нетхант, crm, срм, угод, клієнтськ, картк]
     article: nethunt-missing
   access:
     name: Доступи та паролі
+    about: паролі й вхід до будь-якої системи, підтвердження входу, права на папки, групи й розсилки
     level: normal
     words: [парол, доступ, логін, увійти, вхід, двоетапн, google, gmail, гугл, пошт]
     article: sign-in
   internet:
     name: Інтернет
+    about: інтернет не працює або повільний, Wi-Fi, VPN, не відкриваються сайти
     level: urgent
     words: [інтернет, wi-fi, wifi, вайфай, мереж, vpn]
     article: no-internet
   printing:
     name: Друк і сканування
+    about: принтери й сканери, папір, картриджі, скановані документи
     level: normal
     words: [принтер, друку, скан, картридж]
     article: printer
   equipment:
     name: Нове обладнання
+    about: прохання купити, видати, замінити або забрати техніку й приладдя, робоче місце для нової людини
     level: planned
     words: [замов, купи, видат, потрібна нова, потрібен новий, потрібне нове]
   computer:
     name: Комп'ютер
+    about: несправності комп'ютера й програм на ньому, повільна робота, встановлення програм
     level: normal
     words: [комп'ютер, ноутбук, повільн, зависа, гальму, вмика, оновлен, монітор, миш, клавіатур, windows]
     article: slow-computer
-  other: {name: Інше, level: normal}
+  other: {name: Інше, about: усе інше, level: normal}
   own: {name: Завдання ІТ, level: planned}
 
 default_topic: other

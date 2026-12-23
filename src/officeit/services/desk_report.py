@@ -12,10 +12,13 @@ def describe_tickets(tickets: Sequence[KnownTicket], now: datetime) -> str:
     asked = [ticket for ticket in tickets if ticket.task_id is None]
     topics = Counter(ticket.topic for ticket in asked)
     late = [ticket for ticket in asked if ticket.is_late(now)]
+    corrected = [ticket for ticket in asked if ticket.topic != ticket.first_topic]
     return "\n".join(
         [
             f"Звернень: {len(asked)}, ще відкрито: {sum(t.status.is_open for t in asked)}",
             *(f"  - {topic}: {count}" for topic, count in topics.most_common()),
+            f"Тему виправлено: {len(corrected)}",
+            *(f"  - №{t.id} {t.title}: {t.topic}, а було {t.first_topic}" for t in corrected),
             f"Відповіли вчасно: {_share(asked, lambda t: (t.answered_at, t.answer_by), now)}",
             f"Вирішили вчасно: {_share(asked, lambda t: (t.solved_at, t.solve_by), now)}",
             *(f"  - №{ticket.id} {ticket.title}: строк пропущено" for ticket in late),

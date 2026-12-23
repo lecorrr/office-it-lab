@@ -17,8 +17,10 @@ from officeit.core.company import Company
 from officeit.core.computers import Computer, Disk, Os, Package, Program, review_computer
 from officeit.core.support import Article, Audience, Level
 from officeit.core.tickets import Status, from_html, title_of, to_html
+from officeit.errors import ConfigError
 from officeit.services.desk_console import DeskSecrets, console_script
 from officeit.services.desk_report import describe_tickets
+from officeit.services.sorting import interval, load_cases
 from officeit.store import KnownTicket
 from tests.conftest import ROOT, TODAY
 
@@ -51,6 +53,30 @@ def test_what_a_request_is_about(company: Company, text: str, topic: str) -> Non
 
 def test_a_word_counts_only_from_its_beginning(company: Company) -> None:
     assert company.support.topic_for("Підскажіть, де взяти відскановане?") == "other"
+
+
+def test_a_share_comes_with_its_uncertainty() -> None:
+    low, high = interval(19, 20)
+    assert (round(low, 2), round(high, 2)) == (0.76, 0.99)
+    assert interval(0, 5)[0] == 0
+    assert interval(5, 5)[1] == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("plain: {weather: [Дощ]}", "support.yaml has no topic weather"),
+        ("plain: [Немає інтернету]", "valid dictionary"),
+        ("plain: {internet: Немає інтернету}", "valid tuple"),
+    ],
+)
+def test_requests_that_measure_nothing(
+    company: Company, tmp_path: Path, text: str, problem: str
+) -> None:
+    path = tmp_path / "requests.yaml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ConfigError, match=problem):
+        load_cases(path, company.support)
 
 
 def test_a_title_is_the_first_line_cut_at_a_word() -> None:
@@ -273,6 +299,7 @@ def _known(number: int, **changes: object) -> KnownTicket:
         id=number, login=TARAS, task_id=None, title=f"Звернення {number}", topic="Телефонія",
         status=Status.NEW, opened_at=opened, answer_by=opened + timedelta(minutes=15),
         solve_by=opened + timedelta(hours=2), answered_at=None, solved_at=None, seen_note=0,
+        first_topic="Телефонія",
     )  # fmt: skip
     return replace(ticket, **changes)  # type: ignore[arg-type]
 
@@ -285,7 +312,7 @@ def test_the_weekly_report() -> None:
     }
     tickets = [
         _known(1, status=Status.CLOSED, **in_time),
-        _known(2, status=Status.WAITING, topic="Інтернет"),
+        _known(2, status=Status.WAITING, topic="Інтернет"),  # it was taken for a call problem
         _known(3, status=Status.NEW, task_id=7),
         _known(4, status=Status.NEW, answer_by=NOW + timedelta(hours=1), solve_by=None),
     ]
@@ -293,6 +320,8 @@ def test_the_weekly_report() -> None:
         "Звернень: 3, ще відкрито: 2",
         "  - Телефонія: 2",
         "  - Інтернет: 1",
+        "Тему виправлено: 1",
+        "  - №2 Звернення 2: Інтернет, а було Телефонія",
         "Відповіли вчасно: 1 з 2",
         "Вирішили вчасно: 1 з 2",
         "  - №2 Звернення 2: строк пропущено",

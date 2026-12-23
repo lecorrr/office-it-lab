@@ -99,6 +99,9 @@ down:
 node:
 	cd n8n/nodes-nethunt && npm ci && npm run check
 
+eval:
+	@uv run officeit desk eval
+
 test-desk:
 	@GLPI_TEST_URL="$$(sed -n 's/^OFFICEIT_GLPI_URL=//p' .env)" \
 		GLPI_TEST_PASSWORD="$$(sed -n 's/^OFFICEIT_GLPI_PASSWORD=//p' .env)" \

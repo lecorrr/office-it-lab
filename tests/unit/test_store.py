@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from officeit.errors import ConfigError
-from officeit.store.db import Database, moment, stamp
+from officeit.store.db import _MIGRATIONS, Database, moment, stamp
 
 
 def _tasks(db: Database) -> int:
@@ -47,6 +47,25 @@ def test_a_database_from_a_newer_version_is_refused(tmp_path: Path) -> None:
     db.close()
     with pytest.raises(ConfigError, match="at schema 99, newer than this program's"):
         Database(path)
+
+
+def test_an_older_database_is_brought_up_to_date(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "office.db"
+    with monkeypatch.context() as earlier:
+        earlier.setattr("officeit.store.db._MIGRATIONS", _MIGRATIONS[:2])
+        db = Database(path)
+        db.run(
+            "INSERT INTO tickets (id, title, topic, status, opened_at)"
+            " VALUES (1, 'x', 'Інтернет', 1, '2026')"
+        )
+        db.close()
+    db = Database(path)
+    row = db.row("SELECT * FROM tickets")
+    assert row is not None
+    assert row["first_topic"] == "Інтернет", "nobody is said to have corrected it"
+    db.close()
 
 
 def test_moments_survive_and_sort_as_text() -> None:

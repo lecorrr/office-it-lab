@@ -26,6 +26,7 @@ from officeit.errors import (
     UnavailableError,
 )
 from officeit.services.desk_setup import answer_sla, solve_sla
+from officeit.services.sorting import Sorter
 from officeit.store import Job, KnownTicket, Store
 
 log = logging.getLogger(__name__)
@@ -50,6 +51,7 @@ class DeskService:
         company: Company,
         store: Store,
         glpi: Glpi,
+        sorter: Sorter,
         bot: Bot | None,
         notifier: Notifier,
         *,
@@ -58,6 +60,7 @@ class DeskService:
         self._company = company
         self._store = store
         self._glpi = glpi
+        self._sorter = sorter
         self._bot = bot
         self._notifier = notifier
         self._now = now
@@ -173,26 +176,28 @@ class DeskService:
     def _open(self, bot: Bot, person: Person, message: Message) -> None:
         text = message.text or _NO_TEXT
         support = self._company.support
-        key = support.topic_for(text)
-        topic = support.topics[key]
+        key = self._sorter.topic_for(text)
         earlier = self._store.desk.earlier(person.login)
         ticket_id = self._glpi.open_ticket(
             NewTicket(
                 title=title_of(text),
                 text=text,
-                topic=topic.name,
+                topic=support.topics[key].name,
                 urgency=support.level_of(key).urgency,
                 external_id=_external_id(message),
                 login=person.login,
             )
         )
+        # An attempt that broke off may have opened it already, and under another topic.
+        key = support.topic_named(self._glpi.ticket(ticket_id).topic or "") or key
         if self._store.desk.get(ticket_id) is None:
             self._set_deadlines(ticket_id, key)
             self._attach(bot, ticket_id, message)
             if not self._glpi.notes(ticket_id):
                 self._add_card(ticket_id, person, earlier)
             self._store.desk.save(self._glpi.ticket(ticket_id), person.login)
-        article = self._company.articles[topic.article] if topic.article else None
+        slug = support.topics[key].article
+        article = self._company.articles[slug] if slug else None
         said = replies.accepted(self._glpi.ticket(ticket_id), self._local_now(), article)
         bot.say(message.chat_id, said, reply_to=message.message_id)
 

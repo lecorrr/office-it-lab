@@ -149,6 +149,10 @@ _MIGRATIONS = (
         value TEXT NOT NULL
     ) WITHOUT ROWID;
     """,
+    """
+    ALTER TABLE tickets ADD COLUMN first_topic TEXT NOT NULL DEFAULT '';
+    UPDATE tickets SET first_topic = topic;
+    """,
 )
 
 

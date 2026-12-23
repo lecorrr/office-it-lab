@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     glpi_login: str = "officeit"
     glpi_password: SecretStr = _NOT_SET
     glpi_agent_password: SecretStr = _NOT_SET  # what the computers report with
+    # The model that gives requests their topic. Without an address their words do.
+    ollama_url: str = ""
+    ollama_model: str = "gemma4:12b"
 
     pbx_url: str = "http://127.0.0.1:8832"
     pbx_password: SecretStr = _NOT_SET

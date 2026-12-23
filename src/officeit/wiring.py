@@ -15,6 +15,7 @@ from officeit.adapters.glpi import Glpi, glpi_api
 from officeit.adapters.google import Directory, ServiceAccount, google_api
 from officeit.adapters.http import Api
 from officeit.adapters.nethunt import NetHunt, nethunt_api
+from officeit.adapters.ollama import Ollama, ollama_api
 from officeit.adapters.telegram import (
     LISTEN_S,
     Bot,
@@ -36,6 +37,7 @@ from officeit.services.desk import DeskService
 from officeit.services.desk_setup import DeskSetup
 from officeit.services.money import MoneyService
 from officeit.services.people import PeopleService
+from officeit.services.sorting import Sorter
 from officeit.services.status import Status, read_status
 from officeit.services.worker import DailyTask, Worker
 from officeit.settings import Settings
@@ -255,8 +257,21 @@ class Office:
     @cached_property
     def desk(self) -> DeskService:
         return DeskService(
-            self.company, self.store, self._the_glpi, self.bot, self.notifier, now=self.now
+            self.company,
+            self.store,
+            self._the_glpi,
+            Sorter(self.company.support, self.model),
+            self.bot,
+            self.notifier,
+            now=self.now,
         )
+
+    @cached_property
+    def model(self) -> Ollama | None:
+        if not self.settings.ollama_url:
+            return None
+        api = self._keep(ollama_api(self.settings.ollama_url))
+        return Ollama(api, self.settings.ollama_model)
 
     @cached_property
     def desk_setup(self) -> DeskSetup:

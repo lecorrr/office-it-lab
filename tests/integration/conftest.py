@@ -2,6 +2,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -11,11 +12,16 @@ from typer.testing import CliRunner, Result
 from officeit import cli
 from officeit.core.calls import Call, Direction
 from officeit.core.company import Company
+from officeit.core.tickets import Status
+from officeit.fakes.glpi import FakeGlpi
 from officeit.fakes.hooks import http_hook
 from officeit.fakes.pbx import FakePbx
+from officeit.fakes.telegram import FakeTelegram
 from officeit.fakes.world import (
+    AGENT_PASSWORD,
     EMAIL,
     FINMAP_KEY,
+    GLPI_PASSWORD,
     GOOGLE_TOKEN,
     NETHUNT_KEY,
     TELEGRAM_CHAT,
@@ -30,6 +36,11 @@ from tests.conftest import ROOT
 
 KYIV = ZoneInfo("Europe/Kyiv")
 HOOK_TOKEN = "test-hook-token"
+TARAS = "taras.melnyk"
+IRYNA = "iryna.savchuk"
+ANDRII = "andrii.kravets"
+LEAVER = "dmytro.lysenko"
+NEWCOMER = "maksym.rudenko"
 
 
 @dataclass
@@ -166,3 +177,74 @@ def lab(company: Company, clock: Clock, tmp_path: Path) -> Iterator[Lab]:
             office.crm.refresh()
             yield Lab(office, world, pbx, clock, url, slept)
         office.close()
+
+
+@dataclass
+class Desk:
+    office: Office
+    glpi: FakeGlpi
+    telegram: FakeTelegram
+    clock: Clock
+    glpi_url: str
+
+    def round(self) -> None:
+        """What the two background threads do, with half a minute gone by."""
+        self.clock.forward(seconds=30)
+        self.office.desk.listen(0)
+        self.office.work_once()
+        self.office.worker.run_due()
+
+    def write(self, login: str, text: str, **more: Any) -> None:
+        self.telegram.write(login, text, **more)
+        self.round()
+
+    def said(self, login: str = TARAS) -> str:
+        return self.telegram.chat(login).said[-1]
+
+    def tickets(self) -> list[dict[str, object]]:
+        return self.glpi.items("Ticket")
+
+    def notes(self, ticket_id: int) -> list[tuple[str, str]]:
+        names = {user["id"]: user["name"] for user in self.glpi.items("User")}
+        return [
+            (names[note["users_id"]], note["content"])
+            for note in self.glpi.items("ITILFollowup")
+            if note["items_id"] == ticket_id and not note["is_private"]
+        ]
+
+    def card(self, ticket_id: int) -> str:
+        (note,) = [
+            note["content"]
+            for note in self.glpi.items("ITILFollowup")
+            if note["items_id"] == ticket_id and note["is_private"]
+        ]
+        return str(note)
+
+    def status(self, ticket_id: int) -> Status:
+        return Status(next(t["status"] for t in self.glpi.items("Ticket") if t["id"] == ticket_id))
+
+
+@pytest.fixture
+def desk(lab: Lab) -> Iterator[Desk]:
+    lab.clock.moment = datetime(2026, 12, 21, 10, 0, tzinfo=KYIV)
+    fakes_url = lab.office.settings.telegram_url.removesuffix("/telegram")
+    glpi_url = f"{fakes_url}/glpi"
+    with_glpi = {
+        "glpi_url": glpi_url,
+        "glpi_password": SecretStr(GLPI_PASSWORD),
+        "glpi_agent_password": SecretStr(AGENT_PASSWORD),
+    }
+    settings = lab.office.settings.model_copy(update=with_glpi)
+    office = Office(settings, company=lab.office.company, now=lab.clock, sleep=lab.slept.append)
+    glpi = lab.world.glpi
+    office.desk_setup.apply()
+    for person in office.company.people:
+        if person.mobile and person.login not in {NEWCOMER, IRYNA}:
+            chat_id = lab.world.telegram.chat(person.login).id
+            office.store.desk.link(chat_id, person.login, lab.clock())
+    # The morning round is over, so its tasks do not take the first ticket numbers.
+    office.store.notices.first_time(f"daily {office.today}", lab.clock())
+    desk = Desk(office, glpi, lab.world.telegram, lab.clock, glpi_url)
+    desk.round()
+    yield desk
+    office.close()

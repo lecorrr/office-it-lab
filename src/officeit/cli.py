@@ -22,6 +22,7 @@ from officeit.adapters.http import Api
 from officeit.company import load_company
 from officeit.core.access import Finding, Step
 from officeit.core.crm import setup_guide
+from officeit.core.sorting import PROMPT
 from officeit.errors import ConfigError, OfficeItError
 from officeit.fakes.agents import LAPTOPS, report
 from officeit.fakes.hooks import http_hook
@@ -31,6 +32,7 @@ from officeit.fakes.world import World
 from officeit.services.desk_console import DeskSecrets, console_script
 from officeit.services.desk_report import describe_tickets
 from officeit.services.kit import pack, standard
+from officeit.services.sorting import Sorter, describe_scores, load_cases, measure
 from officeit.services.status import describe
 from officeit.settings import load_settings
 from officeit.web.app import create_app
@@ -303,6 +305,25 @@ def desk_report(days: int = 7) -> None:
         until = office.now()
         tickets = office.store.desk.opened_between(until - timedelta(days=days), until)
         print(describe_tickets(tickets, until))
+
+
+@desk.command("eval")
+def desk_eval(
+    requests: Annotated[Path, typer.Option(help="Requests under their right topics.")] = Path(
+        "evals/requests.yaml"
+    ),
+) -> None:
+    """Measure how often requests get the right topic: from their words, and from the model."""
+    with _office() as office:
+        support = office.company.support
+        cases = load_cases(requests, support)
+        scores = [measure("words", support.topic_for, cases)]
+        if office.model is not None:
+            name = f"{office.model.model}, prompt {PROMPT}"
+            scores.append(measure(name, Sorter(support, office.model).ask, cases))
+        print(describe_scores(scores))
+        if office.model is None:
+            print("There is no model to compare with: OFFICEIT_OLLAMA_URL is not set")
 
 
 @desk.command("write")

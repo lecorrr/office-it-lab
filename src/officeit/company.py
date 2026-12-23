@@ -22,7 +22,7 @@ _ARTICLES = "articles"
 
 
 def load_company(folder: Path) -> Company:
-    data = {part: _read(folder / name) for part, name in _FILES.items()}
+    data = {part: read_yaml(folder / name) for part, name in _FILES.items()}
     data["articles"] = {path.stem: _article(path) for path in _article_files(folder)}
     try:
         return Company.model_validate(data)
@@ -35,6 +35,10 @@ def fingerprint(folder: Path) -> tuple[tuple[int, int], ...]:
     paths = (*(folder / name for name in _FILES.values()), *_article_files(folder))
     found = (path.stat() for path in paths if path.exists())
     return tuple((stat.st_mtime_ns, stat.st_size) for stat in found)
+
+
+def read_yaml(path: Path) -> Any:
+    return _yaml(path, _text(path))
 
 
 def _article_files(folder: Path) -> list[Path]:
@@ -51,10 +55,6 @@ def _article(path: Path) -> dict[str, Any]:
     if not isinstance(values, dict):
         raise ConfigError(f"{path}: the settings are not names with values")
     return {**values, "title": title.removeprefix("# ").strip(), "body": body.strip()}
-
-
-def _read(path: Path) -> Any:
-    return _yaml(path, _text(path))
 
 
 def _text(path: Path) -> str:

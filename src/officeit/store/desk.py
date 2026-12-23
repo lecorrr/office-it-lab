@@ -24,6 +24,7 @@ class KnownTicket:
     answered_at: datetime | None
     solved_at: datetime | None
     seen_note: int
+    first_topic: str  # before anybody corrected it
 
     def is_late(self, now: datetime) -> bool:
         """Whether a deadline has passed, or had passed by the time it was met."""
@@ -68,7 +69,7 @@ class DeskStore:
         names = ("answer_by", "solve_by", "answered_at", "solved_at")
         row = self._db.row(
             "INSERT INTO tickets VALUES (:id, :login, :task_id, :title, :topic, :status,"
-            " :opened_at, :answer_by, :solve_by, :answered_at, :solved_at, :seen_note)"
+            " :opened_at, :answer_by, :solve_by, :answered_at, :solved_at, :seen_note, :topic)"
             " ON CONFLICT (id) DO UPDATE SET title = excluded.title, topic = excluded.topic,"
             " status = excluded.status, answer_by = excluded.answer_by,"
             " solve_by = excluded.solve_by, answered_at = excluded.answered_at,"
