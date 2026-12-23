@@ -5,22 +5,28 @@ from collections.abc import Mapping
 import httpx
 
 from officeit.adapters.http import Api
-from officeit.errors import RejectedError
+from officeit.errors import NotFoundError, RejectedError
 
-# The first question after a pause waits until the model is loaded.
-_TIMEOUT = httpx.Timeout(30.0, connect=3.0)
 _CONTEXT = 4096  # tokens; the task and the longest request take about half of it
 
 
-def ollama_api(url: str) -> Api:
+def ollama_api(url: str, timeout_s: float) -> Api:
     # A person waits for the answer, and there is a way without the model: no second tries.
-    return Api("Ollama", httpx.Client(base_url=url, timeout=_TIMEOUT), pauses_s=())
+    client = httpx.Client(base_url=url, timeout=httpx.Timeout(timeout_s, connect=3.0))
+    return Api("Ollama", client, pauses_s=())
 
 
 class Ollama:
     def __init__(self, api: Api, model: str) -> None:
         self._api = api
         self.model = model
+
+    def build(self) -> str:
+        """Which file answers under the model's name: the name can be moved to another one."""
+        for found in self._api.get("/api/tags")["models"]:
+            if found["name"] in {self.model, f"{self.model}:latest"}:
+                return f"{found['digest'][:12]}, {found['details']['quantization_level']}"
+        raise NotFoundError(f"Ollama has no {self.model}: run `ollama pull {self.model}`")
 
     def ask(self, task: str, text: str, schema: Mapping[str, object]) -> str:
         """The model's answer to `text`, which Ollama makes follow the JSON schema."""

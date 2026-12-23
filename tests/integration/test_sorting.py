@@ -31,7 +31,13 @@ class FakeOllama:
     def app(self) -> FastAPI:
         app = FastAPI(openapi_url=None)
         app.add_api_route("/api/chat", self._chat, methods=["POST"])
+        app.add_api_route("/api/tags", self._tags, methods=["GET"])
         return app
+
+    def _tags(self) -> dict[str, Any]:
+        details = {"quantization_level": "Q4_K_M"}
+        digest = "0123456789abcdef" * 4
+        return {"models": [{"name": n, "digest": digest, "details": details} for n in self.pulled]}
 
     def _chat(self, body: dict[str, Any]) -> dict[str, Any]:
         if body["model"] not in self.pulled:
@@ -149,10 +155,21 @@ def test_the_measurement(
     ollama.say = lambda text: _topic("other" if "папір" in text else "printing")
     requests = str(ROOT / "evals" / "requests.yaml")
     said = officeit("desk", "eval", "--requests", requests).stdout
+    assert said.startswith("gemma4:12b is 0123456789ab, Q4_K_M. It answers 76 requests")
     assert "76 requests with a known topic" in said
     assert "gemma4:12b, prompt 1: 7 of 76, 95% interval 5% to 18%, median 0." in said
     assert "  other, not printing: Принтер жує папір\n" in said
     assert len(ollama.asked) == 76
+
+
+def test_a_model_that_was_not_pulled_is_not_measured(
+    sorted_desk: Desk, ollama: FakeOllama, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    officeit = commands(sorted_desk.office.settings, clock, monkeypatch)
+    ollama.pulled.clear()
+    result = officeit("desk", "eval", "--requests", str(ROOT / "evals" / "requests.yaml"))
+    assert "Ollama has no gemma4:12b: run `ollama pull gemma4:12b`" in str(result.exception)
+    assert ollama.asked == []
 
 
 def test_a_measurement_without_a_model(

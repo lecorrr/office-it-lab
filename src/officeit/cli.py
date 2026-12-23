@@ -318,12 +318,14 @@ def desk_eval(
         support = office.company.support
         cases = load_cases(requests, support)
         scores = [measure("words", support.topic_for, cases)]
-        if office.model is not None:
-            name = f"{office.model.model}, prompt {PROMPT}"
-            scores.append(measure(name, Sorter(support, office.model).ask, cases))
-        print(describe_scores(scores))
-        if office.model is None:
+        model = office.patient_model()
+        if model is None:
             print("There is no model to compare with: OFFICEIT_OLLAMA_URL is not set")
+        else:
+            print(f"{model.model} is {model.build()}. It answers {len(cases)} requests, wait")
+            name = f"{model.model}, prompt {PROMPT}"
+            scores.append(measure(name, Sorter(support, model).ask, cases))
+        print(describe_scores(scores))
 
 
 @desk.command("write")

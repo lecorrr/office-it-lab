@@ -268,9 +268,17 @@ class Office:
 
     @cached_property
     def model(self) -> Ollama | None:
+        # The first question after a pause waits until the model is loaded.
+        return self._model(timeout_s=30)
+
+    def patient_model(self) -> Ollama | None:
+        """For measuring: it waits for an answer much longer than a person would."""
+        return self._model(timeout_s=300)
+
+    def _model(self, timeout_s: float) -> Ollama | None:
         if not self.settings.ollama_url:
             return None
-        api = self._keep(ollama_api(self.settings.ollama_url))
+        api = self._keep(ollama_api(self.settings.ollama_url, timeout_s))
         return Ollama(api, self.settings.ollama_model)
 
     @cached_property
