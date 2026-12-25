@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 import httpx
 from pydantic import SecretStr
 
-from officeit.core.records import Record
+from officeit.adapters.http import PATIENT
 from officeit.settings import Settings
 from officeit.wiring import Office
 from tests.live.keys import KEYS, ROOT
@@ -41,7 +41,7 @@ def main() -> None:
             company_dir=ROOT / "company",
             hook_token=SecretStr("live"),
         )
-        office = Office(settings)
+        office = Office(settings, pace=PATIENT)
         try:
             ok.append(_look(office, f"+38{number.replace(' ', '')}"))
         finally:
@@ -61,11 +61,11 @@ def _send(what: str, url: str, key: str, lead: dict[str, str], expected: set[int
 
 def _look(office: Office, number: str) -> bool:
     """One contact with two comments, which is deleted again."""
-    deadline = time.monotonic() + 60
-    found: list[Record] = []
+    deadline = time.monotonic() + 120  # one of the two minutes may go on NetHunt's limit
+    found = office.nethunt.find(CONTACTS, PHONE, number)
     while not found and time.monotonic() < deadline:
+        time.sleep(3)
         found = office.nethunt.find(CONTACTS, PHONE, number)
-        time.sleep(1)
     for record in found:
         path = office.nethunt._timeline(CONTACTS, record.id)
         events = office._nethunt_api.get(path, {"types": "comment"})["events"]

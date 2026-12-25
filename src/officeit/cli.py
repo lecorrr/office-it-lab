@@ -18,7 +18,7 @@ import uvicorn
 
 from officeit import __version__, demo
 from officeit.adapters.asterisk import OfficeMode
-from officeit.adapters.http import Api
+from officeit.adapters.http import BRISK, PATIENT, Api, Pace
 from officeit.company import load_company
 from officeit.core.access import Finding, Step
 from officeit.core.crm import describe_step, setup_guide
@@ -58,8 +58,8 @@ Day = Annotated[
 
 
 @contextmanager
-def _office() -> Iterator[Office]:
-    office = Office(load_settings())
+def _office(pace: Pace = PATIENT) -> Iterator[Office]:
+    office = Office(load_settings(), pace=pace)
     try:
         yield office
     finally:
@@ -456,7 +456,7 @@ def retry() -> None:
 def serve(host: str = "127.0.0.1", port: int = 8830) -> None:
     """Receive webhooks and do the background work."""
     set_up_logging()
-    with _office() as office:
+    with _office(BRISK) as office:
         # Addresses carry tokens, so they stay out of the access log.
         uvicorn.run(create_app(office), host=host, port=port, access_log=False)
 

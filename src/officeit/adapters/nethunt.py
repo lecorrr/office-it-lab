@@ -16,7 +16,7 @@ from typing import Any
 
 import httpx
 
-from officeit.adapters.http import TIMEOUT, Api, Meter
+from officeit.adapters.http import BRISK, TIMEOUT, Api, Meter, Pace, retry_after_header
 from officeit.core.company import Crm, CrmField
 from officeit.core.crm import LiveField
 from officeit.core.records import FieldValue, Record, Scalar, texts
@@ -59,10 +59,10 @@ class Change:
     at_ms: int
 
 
-def nethunt_api(token: str, base_url: str, meter: Meter) -> Api:
+def nethunt_api(token: str, base_url: str, meter: Meter, pace: Pace = BRISK) -> Api:
     headers = {"Authorization": f"Bearer {token}"}
     client = httpx.Client(base_url=base_url, headers=headers, timeout=TIMEOUT)
-    return Api("NetHunt", client, meter=meter, retry_after=_retry_after)
+    return Api("NetHunt", client, meter=meter, retry_after=_retry_after, pace=pace)
 
 
 class NetHunt:
@@ -347,9 +347,9 @@ def _utc(moment: datetime) -> str:
 
 
 def _retry_after(response: httpx.Response) -> float | None:
-    """NetHunt says how long to wait in the body of the answer."""
+    """NetHunt says how long to wait in the body of the answer. A proxy before it may not."""
     try:
         seconds = response.json()["details"]["retryAfterSeconds"]
     except (json.JSONDecodeError, KeyError, TypeError):
-        return None
+        return retry_after_header(response)
     return float(seconds)

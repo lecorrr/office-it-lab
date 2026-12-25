@@ -1,7 +1,6 @@
 """Builds the program from its settings. Nothing connects anywhere until it is used."""
 
 import logging
-import time
 from collections.abc import Callable, Generator
 from datetime import UTC, date, datetime, timedelta
 from functools import cached_property
@@ -13,7 +12,7 @@ from officeit.adapters.asterisk import Pbx, Spool, asterisk_api
 from officeit.adapters.finmap import Finmap, finmap_api
 from officeit.adapters.glpi import Glpi, glpi_api
 from officeit.adapters.google import Directory, ServiceAccount, google_api
-from officeit.adapters.http import Api
+from officeit.adapters.http import BRISK, Api, Pace
 from officeit.adapters.nethunt import NetHunt, nethunt_api
 from officeit.adapters.ollama import Ollama, ollama_api
 from officeit.adapters.telegram import (
@@ -114,7 +113,7 @@ class Office:
         *,
         company: Company | None = None,
         now: Callable[[], datetime] = utc_now,
-        sleep: Callable[[float], None] = time.sleep,
+        pace: Pace = BRISK,
     ) -> None:
         self.settings = settings
         # Files are watched only when the company was read from them.
@@ -123,7 +122,7 @@ class Office:
         self.store = Store(Database(settings.data_dir / "office.db"))
         self.spool = Spool(settings.pbx_spool_dir)
         self.now = now
-        self._sleep = sleep
+        self._pace = pace
         self._apis: list[Api] = []
         self._crm_asked_at: datetime | None = None
         self._desk_synced_at: datetime | None = None
@@ -169,9 +168,8 @@ class Office:
     def _nethunt_api(self) -> Api:
         settings = self.settings
         meter = WeeklyMeter(self.store.usage, "NetHunt", settings.nethunt_weekly_calls, self.now)
-        return self._keep(
-            nethunt_api(settings.secret("nethunt_api_key"), settings.nethunt_url, meter)
-        )
+        key = settings.secret("nethunt_api_key")
+        return self._keep(nethunt_api(key, settings.nethunt_url, meter, self._pace))
 
     @cached_property
     def finmap(self) -> Finmap:
@@ -180,7 +178,7 @@ class Office:
     @cached_property
     def _finmap_api(self) -> Api:
         key = self.settings.secret("finmap_api_key")
-        return self._keep(finmap_api(key, self.settings.finmap_url))
+        return self._keep(finmap_api(key, self.settings.finmap_url, self._pace))
 
     @cached_property
     def directory(self) -> Directory:
@@ -307,7 +305,7 @@ class Office:
             self.crm,
             self.glpi,
             now=self.now,
-            sleep=self._sleep,
+            sleep=self._pace.sleep,
         )
 
     @cached_property

@@ -6,7 +6,13 @@ from pathlib import Path
 import pytest
 
 from officeit.core.audit import Problem
-from officeit.errors import AuthError, BudgetError, NotFoundError, RejectedError
+from officeit.errors import (
+    AuthError,
+    BudgetError,
+    NotFoundError,
+    RejectedError,
+    UnavailableError,
+)
 from officeit.fakes.hooks import silent
 from tests.integration.conftest import Lab
 
@@ -246,6 +252,14 @@ def test_a_copy_goes_on_after_a_short_wait(lab: Lab) -> None:
     lab.world.nethunt.throttle = 1
     assert lab.office.crm.refresh() == {"companies": 9, "contacts": 11, "deals": 8}
     assert lab.world.nethunt.requests == before + 7  # one of the six was refused at first
+
+
+def test_the_queue_does_not_wait_for_the_minute_to_end(lab: Lab) -> None:
+    lab.world.nethunt.per_minute = 1
+    with pytest.raises(UnavailableError, match="429") as caught:
+        lab.office.crm.refresh()
+    assert caught.value.retry_after_s == 60
+    assert lab.slept == []
 
 
 # Mistakes

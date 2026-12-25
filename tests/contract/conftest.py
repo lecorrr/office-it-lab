@@ -18,6 +18,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
+from officeit.adapters.http import Pace
 from officeit.core.company import Company
 from officeit.core.crm import describe_step
 from officeit.fakes.world import FINMAP_KEY, NETHUNT_KEY, World, serving
@@ -38,17 +39,21 @@ class Site:
     manager: str  # a user of the NetHunt workspace
     real: bool = False
     facts: list[str] = field(default_factory=list)
+    waits_s: list[float] = field(default_factory=list)  # for the services' limits
 
     def eventually[T](
         self, what: str, look: Callable[[], T], enough: Callable[[T], object] = bool
     ) -> T:
         """A real service may need a moment before what was written can be found."""
-        began = time.monotonic()
-        while not enough(found := look()) and self.real and time.monotonic() < began + 60:
-            time.sleep(1)
-        waited = round(time.monotonic() - began)
-        if waited > 1:
-            self.facts.append(f"{what}: after {waited} s")
+        began = time.monotonic() - sum(self.waits_s)
+
+        def passed_s() -> float:
+            return time.monotonic() - sum(self.waits_s) - began
+
+        while not enough(found := look()) and self.real and passed_s() < 60:
+            time.sleep(3)
+        if passed_s() > 2:
+            self.facts.append(f"{what}: after {passed_s():.0f} s")
         return found
 
 
@@ -86,15 +91,24 @@ def _real_site(company: Company, folder: Path) -> Iterator[Site]:
     if not {"LIVE_MANAGER", "OFFICEIT_NETHUNT_API_KEY", "OFFICEIT_FINMAP_API_KEY"} <= keys.keys():
         pytest.exit("NetHunt and Finmap need their keys: run `make live-keys` first", returncode=2)
     settings = Settings(_env_file=KEYS, data_dir=folder, hook_token=SecretStr("contract"))
-    office = Office(settings, company=company)
+    waits_s: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits_s.append(seconds)
+        time.sleep(seconds)
+
+    # NetHunt's trial allows 30 requests a minute, and here are a hundred.
+    pace = Pace(pauses_s=(2.0, 30.0, 60.0), patience_s=90.0, sleep=sleep)
+    office = Office(settings, company=company, pace=pace)
     LOG.parent.mkdir(exist_ok=True)
     LOG.write_text(f"{datetime.now(UTC):%Y-%m-%d %H:%M} UTC\n", encoding="utf-8")
     for api in (office._nethunt_api, office._finmap_api):
         api._client.event_hooks = {"response": [_write_down]}
-        api._pauses_s = (2.0, 30.0, 60.0)  # a minute's limit may be reached here
     _set_up(office)
     _write_scenario(office, keys["LIVE_MANAGER"])
-    yield Site(office, keys["LIVE_MANAGER"], real=True, facts=_FACTS)
+    yield Site(office, keys["LIVE_MANAGER"], real=True, facts=_FACTS, waits_s=waits_s)
+    if waits_s:
+        _FACTS.append(f"Limits on requests: {len(waits_s)} waits, {sum(waits_s):.0f} s in all")
     office.close()
 
 

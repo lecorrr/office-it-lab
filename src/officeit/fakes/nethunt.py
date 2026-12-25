@@ -45,6 +45,7 @@ _TYPES = {
 }
 _DAY_MS = 86_400_000
 _EPOCH = date(1970, 1, 1)
+_MINUTE = timedelta(minutes=1)
 # How a value has to arrive. NetHunt converts nothing.
 _RIGHT: dict[str, tuple[str, Callable[[Any], bool]]] = {
     "STRING": ("a string", lambda value: isinstance(value, str)),
@@ -138,9 +139,11 @@ class FakeNetHunt:
     # The next write is carried out, and its answer is lost.
     lose_next_answer: bool = False
     throttle: int = 0  # refuse this many requests with 429
+    per_minute: int = 0  # refuse what is over it; the trial has 30, and 0 means no limit
     page: int = 1000  # the most records or events in one answer
     reserved: set[str] = field(default_factory=set)  # names that a field may not have
     _numbers: Iterator[int] = field(default_factory=count)
+    _admitted: list[datetime] = field(default_factory=list)  # within the last minute
 
     # What people do in the CRM's own window
 
@@ -483,6 +486,20 @@ class FakeNetHunt:
         if self.throttle:
             self.throttle -= 1
             raise Refusal(429, "RATE_LIMIT_EXCEEDED", "Too many requests", retryAfterSeconds=1)
+        if self.per_minute:
+            self._take_a_turn()
+
+    def _take_a_turn(self) -> None:
+        now = self.now()
+        self._admitted = [moment for moment in self._admitted if now - moment < _MINUTE]
+        if len(self._admitted) >= self.per_minute:
+            left = _MINUTE - (now - self._admitted[0])
+            # Whole seconds, rounded down: whoever waits exactly that long is a little early.
+            seconds = int(left.total_seconds())
+            raise Refusal(
+                429, "RATE_LIMIT_EXCEEDED", "Too many requests", retryAfterSeconds=seconds
+            )
+        self._admitted.append(now)
 
     def _maybe_lose(self) -> None:
         if self.lose_next_answer:

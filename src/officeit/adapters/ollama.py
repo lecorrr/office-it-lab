@@ -4,7 +4,7 @@ from collections.abc import Mapping
 
 import httpx
 
-from officeit.adapters.http import Api
+from officeit.adapters.http import NO_SECOND_TRY, Api
 from officeit.errors import NotFoundError, RejectedError
 
 _CONTEXT = 4096  # tokens; the task and the longest request take about half of it
@@ -13,7 +13,7 @@ _CONTEXT = 4096  # tokens; the task and the longest request take about half of i
 def ollama_api(url: str, timeout_s: float) -> Api:
     # A person waits for the answer, and there is a way without the model: no second tries.
     client = httpx.Client(base_url=url, timeout=httpx.Timeout(timeout_s, connect=3.0))
-    return Api("Ollama", client, pauses_s=())
+    return Api("Ollama", client, pace=NO_SECOND_TRY)
 
 
 class Ollama:

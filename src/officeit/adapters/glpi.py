@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from officeit.adapters.http import TIMEOUT, Api
+from officeit.adapters.http import NO_SECOND_TRY, TIMEOUT, Api
 from officeit.core.access import DeskUser
 from officeit.core.computers import Computer, Disk, Os
 from officeit.core.tickets import NewTicket, Note, Status, Ticket, from_html, to_html
@@ -82,7 +82,7 @@ def glpi_api(base_url: str, login: str, password: str) -> Api:
     # It runs on our own machine: when it is down, waiting a few seconds more would only hold up
     # everything else the integration does. The queue and the next round try again.
     client = httpx.Client(base_url=base_url, auth=auth, timeout=TIMEOUT)
-    return Api("GLPI", client, pauses_s=())
+    return Api("GLPI", client, pace=NO_SECOND_TRY)
 
 
 class Glpi:

@@ -1,5 +1,5 @@
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -10,6 +10,7 @@ from pydantic import SecretStr
 from typer.testing import CliRunner, Result
 
 from officeit import cli
+from officeit.adapters.http import Pace
 from officeit.core.calls import Call, Direction
 from officeit.core.company import Company
 from officeit.core.tickets import Status
@@ -51,6 +52,9 @@ class Clock:
 
     def forward(self, **amount: float) -> None:
         self.moment += timedelta(**amount)
+
+    def sleep(self, seconds: float) -> None:
+        self.forward(seconds=seconds)
 
 
 @dataclass
@@ -128,7 +132,11 @@ def commands(settings: Settings, clock: Clock, monkeypatch: pytest.MonkeyPatch) 
     """Runs `officeit` with these settings and this clock."""
     monkeypatch.setattr(settings, "company_dir", ROOT / "company")
     monkeypatch.setattr(cli, "load_settings", lambda: settings)
-    monkeypatch.setattr(cli, "Office", lambda settings: Office(settings, now=clock))
+
+    def office(settings: Settings, pace: Pace) -> Office:
+        return Office(settings, now=clock, pace=replace(pace, sleep=clock.sleep))
+
+    monkeypatch.setattr(cli, "Office", office)
 
     def invoke(*arguments: str) -> Result:
         return CliRunner().invoke(cli.app, arguments)
@@ -168,7 +176,7 @@ def lab(company: Company, clock: Clock, tmp_path: Path) -> Iterator[Lab]:
             pbx_spool_dir=tmp_path / "pbx" / "calls",
             pbx_recordings_dir=tmp_path / "pbx" / "recordings",
         )
-        office = Office(settings, company=company, now=clock, sleep=slept.append)
+        office = Office(settings, company=company, now=clock, pace=Pace(sleep=slept.append))
         with serving(create_app(office, background=False)) as url:
             hook = http_hook(url, HOOK_TOKEN)
             world.nethunt.hook = world.finmap.hook = hook
@@ -233,7 +241,8 @@ def desk(lab: Lab) -> Iterator[Desk]:
         "glpi_agent_password": SecretStr(AGENT_PASSWORD),
     }
     settings = lab.office.settings.model_copy(update=with_glpi)
-    office = Office(settings, company=lab.office.company, now=lab.clock, sleep=lab.slept.append)
+    pace = Pace(sleep=lab.slept.append)
+    office = Office(settings, company=lab.office.company, now=lab.clock, pace=pace)
     glpi = lab.world.glpi
     office.desk_setup.apply()
     for person in office.company.people:

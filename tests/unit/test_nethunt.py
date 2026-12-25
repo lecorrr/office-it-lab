@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
-from officeit.adapters.http import Api, Unlimited
+from officeit.adapters.http import Api, Pace, Unlimited
 from officeit.adapters.nethunt import CallLog, Change, NetHunt, nethunt_api
 from officeit.core.company import Company
 from officeit.core.records import Record
@@ -261,12 +261,22 @@ def test_how_long_to_wait_is_read_from_the_answer(nethunt: NetHunt, server: Serv
     assert caught.value.retry_after_s == 3600
 
 
+def test_how_long_to_wait_may_be_in_the_header_only(nethunt: NetHunt, server: Server) -> None:
+    refusal = httpx.Response(
+        429, json={"error": "RATE_LIMIT_EXCEEDED"}, headers={"Retry-After": "50"}
+    )
+    server.answers = [refusal]
+    with pytest.raises(UnavailableError) as caught:
+        nethunt.folders()
+    assert caught.value.retry_after_s == 50
+
+
 @pytest.mark.parametrize("body", [b"slow down", b'{"error": "RATE_LIMIT_EXCEEDED"}'])
 def test_a_limit_without_a_time_is_no_surprise(
     nethunt: NetHunt, server: Server, monkeypatch: pytest.MonkeyPatch, body: bytes
 ) -> None:
     slept: list[float] = []
-    monkeypatch.setattr(nethunt._api, "_sleep", slept.append)
+    monkeypatch.setattr(nethunt._api, "_pace", Pace(sleep=slept.append))
     server.answers = [httpx.Response(429, content=body)]
     assert len(nethunt.folders()) == 2
     assert slept == [1.0]

@@ -1,10 +1,11 @@
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 
 import httpx
 import pytest
 
 from officeit.adapters.google import throttled
-from officeit.adapters.http import Api
+from officeit.adapters.http import PATIENT, Api, Pace
 from officeit.errors import (
     AuthError,
     ConflictError,
@@ -40,7 +41,7 @@ def server() -> Server:
 @pytest.fixture
 def api(server: Server) -> Iterator[Api]:
     client = httpx.Client(transport=httpx.MockTransport(server), base_url="http://test")
-    api = Api("Test", client, sleep=server.slept.append)
+    api = Api("Test", client, pace=Pace(sleep=server.slept.append))
     yield api
     api.close()
 
@@ -92,6 +93,23 @@ def test_a_long_wait_is_left_to_the_queue(api: Api, server: Server) -> None:
         api.get("/x")
     assert raised.value.retry_after_s == 60
     assert server.slept == []
+
+
+def test_a_patient_client_waits_that_long(server: Server) -> None:
+    client = httpx.Client(transport=httpx.MockTransport(server), base_url="http://test")
+    api = Api("Test", client, pace=replace(PATIENT, sleep=server.slept.append))
+    server.answers = [httpx.Response(429, headers={"Retry-After": "59"}), OK]
+    assert api.get("/x") == {"ok": True}
+    assert server.slept == [59.0]
+
+
+def test_a_server_that_says_to_wait_no_time_at_all_is_not_asked_at_once(
+    api: Api, server: Server
+) -> None:
+    now = httpx.Response(429, headers={"Retry-After": "0"})
+    server.answers = [now, now, OK]
+    assert api.get("/x") == {"ok": True}
+    assert server.slept == [1.0, 4.0]
 
 
 @pytest.mark.parametrize(

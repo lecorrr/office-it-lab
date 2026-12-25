@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from officeit.adapters.http import TIMEOUT, Api
+from officeit.adapters.http import BRISK, TIMEOUT, Api, Pace
 from officeit.core.deals import Payment, PlannedIncome
 from officeit.core.records import CENT
 from officeit.errors import ConfigError, ConflictError, NotFoundError
@@ -24,9 +24,9 @@ _PAGE = 100
 _INCOME = "/v2.2/operations/income"
 
 
-def finmap_api(api_key: str, base_url: str) -> Api:
+def finmap_api(api_key: str, base_url: str, pace: Pace = BRISK) -> Api:
     client = httpx.Client(base_url=base_url, headers={"apiKey": api_key}, timeout=TIMEOUT)
-    return Api("Finmap", client)
+    return Api("Finmap", client, pace=pace)
 
 
 class Finmap:

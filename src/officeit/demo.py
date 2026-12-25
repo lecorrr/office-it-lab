@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pydantic import SecretStr
 
+from officeit.adapters.http import Pace
 from officeit.core.calls import Call, Direction
 from officeit.core.company import Company
 from officeit.core.tickets import from_html
@@ -64,7 +65,10 @@ def run(company: Company, say: Callable[[str], None]) -> None:
         pbx = FakePbx(root / "office")
         with serving(world.app()) as fakes_url, serving(pbx.app()) as pbx_url:
             office = Office(
-                _settings(root, fakes_url, pbx_url), company=company, now=day, sleep=lambda _s: None
+                _settings(root, fakes_url, pbx_url),
+                company=company,
+                now=day,
+                pace=Pace(sleep=lambda _s: None),
             )
             with serving(create_app(office, background=False)) as url:
                 world.nethunt.hook = world.finmap.hook = http_hook(url, _TOKEN)

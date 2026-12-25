@@ -26,6 +26,9 @@ make live-keys
 It asks for the keys, does not show them, and keeps them in `.env.live`, which Git ignores. The
 stand-ins in `.env` stay as they are.
 
+NetHunt has two kinds of keys. The one that fits is a token from API & MCP and begins with
+`nh_live_`. The key from "Apps and other integrations" is for Zapier and for Make's own module.
+
 ## 3. NetHunt and Finmap
 
 ```
@@ -35,8 +38,8 @@ make live
 It creates the three folders with their fields and the categories of income, and then two companies,
 a contact, two deals and three incomes for «Перевірка інтеграції». On these it checks everything
 that the integration relies on, takes one invoice from NetHunt to Finmap and back, and deletes them
-again. It takes a minute or two, because NetHunt's smaller plans allow 60 requests a minute. Run it as
-often as needed: what is there already is not created twice.
+again. It takes three or four minutes, because NetHunt's trial allows 30 requests a minute: "trying
+again in 47 s" is no error. Run it as often as needed: what is there already is not created twice.
 
 At the end it prints what the documentation does not say and the services do. `out/live.log` has
 every request with its answer, without the keys.

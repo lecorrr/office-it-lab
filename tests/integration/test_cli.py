@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import timedelta
 from pathlib import Path
 
 import httpx
@@ -66,6 +67,17 @@ def test_the_crm_commands(run: Run, lab: Lab, tmp_path: Path) -> None:
     run("crm", "guide", "--out", str(guide))
     assert guide.read_text(encoding="utf-8") == run("crm", "guide").output
     assert "backups" in run("crm", "backup").output
+
+
+def test_a_trial_with_its_30_requests_a_minute_is_set_up_too(run: Run, lab: Lab) -> None:
+    lab.world.nethunt.folders.clear()
+    lab.world.nethunt.per_minute = 30
+    began = lab.clock()
+    assert len(run("crm", "plan").output.splitlines()) == 21
+    assert run("crm", "apply").exit_code == 0
+    assert "створювати нічого" in run("crm", "apply").output
+    assert run("crm", "check").exit_code == 0
+    assert timedelta(minutes=1) <= lab.clock() - began < timedelta(minutes=2)
 
 
 def test_the_phone_commands(run: Run, lab: Lab) -> None:

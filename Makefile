@@ -117,7 +117,7 @@ live-keys:
 	@uv run python -m tests.live.keys
 
 live:
-	uv run pytest -m live tests/contract --tb=short -W default
+	uv run pytest -m live tests/contract --tb=short -W default -o log_cli=true -o log_cli_level=WARNING
 
 live-bot:
 	@uv run python -m tests.live.bot

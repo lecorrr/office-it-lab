@@ -3,7 +3,8 @@
 import json
 import logging
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from functools import partial
 from typing import Any, Protocol
 
@@ -22,11 +23,28 @@ from officeit.errors import (
 log = logging.getLogger(__name__)
 
 TIMEOUT = httpx.Timeout(20.0, connect=5.0)
-_PAUSES_S = (1.0, 4.0)
 # The request did not leave this machine, so even a write can be sent again.
 _NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 type Params = Mapping[str, str | int | list[str]]
+
+
+@dataclass(frozen=True)
+class Pace:
+    """How long to wait before the next tries: as `pauses_s` say, or longer when the server asks
+    for it. More than `patience_s` is not waited for, and the caller is told at once."""
+
+    pauses_s: tuple[float, ...] = (1.0, 4.0)
+    patience_s: float = 4.0
+    sleep: Callable[[float], None] = time.sleep
+
+
+# For work that a queue tries again later.
+BRISK = Pace()
+# For a command that a person watches. Limits are mostly counted by the minute.
+PATIENT = Pace(patience_s=90.0)
+# For a system that is either there or not.
+NO_SECOND_TRY = Pace(pauses_s=())
 
 
 class Meter(Protocol):
@@ -44,7 +62,7 @@ class Api:
 
     Reads, and writes that are safe to repeat, are tried again after a failure. Any other
     write that gets no clear answer raises OutcomeUnknownError: the caller has to look at
-    what happened before sending it again. `pauses_s` are the waits between the tries.
+    what happened before sending it again.
     """
 
     def __init__(
@@ -55,16 +73,14 @@ class Api:
         meter: Meter | None = None,
         throttled: Callable[[httpx.Response], bool] = lambda response: response.status_code == 429,
         retry_after: Callable[[httpx.Response], float | None] | None = None,
-        pauses_s: Sequence[float] = _PAUSES_S,
-        sleep: Callable[[float], None] = time.sleep,
+        pace: Pace = BRISK,
     ) -> None:
         self.name = name
         self._client = client
         self._meter = meter or Unlimited()
         self._throttled = throttled
-        self._retry_after = retry_after or _retry_after
-        self._pauses_s = pauses_s
-        self._sleep = sleep
+        self._retry_after = retry_after or retry_after_header
+        self._pace = pace
 
     def close(self) -> None:
         self._client.close()
@@ -109,17 +125,19 @@ class Api:
         repeatable: bool,
         urgent: bool,
     ) -> Any:
-        for pause in (*self._pauses_s, None):
+        for pause in (*self._pace.pauses_s, None):
             self._meter.spend(urgent=urgent)
             try:
                 return self._once(method, path, params, body, repeatable=repeatable)
             except UnavailableError as error:
-                wait = pause if error.retry_after_s is None else error.retry_after_s
-                # A long wait belongs in the job queue, not in a sleeping thread.
-                if pause is None or wait is None or wait > max(self._pauses_s):
+                if pause is None:
                     raise
-                log.warning("%s; trying again in %s s", error, wait)
-                self._sleep(wait)
+                # What the server says may be rounded down, even to nothing.
+                wait = max(pause, error.retry_after_s or 0)
+                if wait > self._pace.patience_s:
+                    raise
+                log.warning("%s; trying again in %g s", error, wait)
+                self._pace.sleep(wait)
         raise AssertionError("unreachable")
 
     def _once(
@@ -170,6 +188,6 @@ def _reason(response: httpx.Response) -> str:
     return text[:200] or response.reason_phrase
 
 
-def _retry_after(response: httpx.Response) -> float | None:
+def retry_after_header(response: httpx.Response) -> float | None:
     value = response.headers.get("Retry-After", "")
     return float(value) if value.isdigit() else None
