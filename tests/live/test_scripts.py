@@ -67,7 +67,8 @@ def test_keys_are_checked_kept_and_shown_to_nobody(
     monkeypatch.setattr(keys, "KEYS", path)
     monkeypatch.setattr(keys.read_keys, "__defaults__", (path,))
     monkeypatch.setattr(keys.write_keys, "__defaults__", (path,))
-    _answers(monkeypatch, "me@example.com", "old-key", "nh_live_1", "", "")
+    refused = ["old-key", "nh_live_1234...", "nh_live_12••••"]
+    _answers(monkeypatch, "me@example.com", *refused, "nh_live_1", "", "")
     keys.main()
     _answers(monkeypatch, "", "", "finmap-key", "")
     keys.main()
@@ -78,9 +79,10 @@ def test_keys_are_checked_kept_and_shown_to_nobody(
         "OFFICEIT_FINMAP_API_KEY": "finmap-key",
     }
     said = capsys.readouterr().out
-    assert "does not look right" in said
+    assert said.count("does not look right") == len(refused)
+    assert "7 characters. It begins with nh_live_" in said
     assert ".env.live has 3 of 4 keys" in said
-    assert "nh_live_1" not in said
+    assert not any(answer in said for answer in (*refused, "nh_live_1", "finmap-key"))
 
 
 def test_the_bot_is_led_through_one_request(

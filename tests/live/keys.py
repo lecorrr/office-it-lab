@@ -4,37 +4,49 @@ make live-keys    What is typed is not shown. Git ignores the file, and only its
 """
 
 import re
+from dataclasses import dataclass
 from getpass import getpass
 from pathlib import Path
 
 ROOT = Path(__file__).parents[2]
 KEYS = ROOT / ".env.live"
 
-# Name, what to ask for, what it looks like, and whether it is a secret.
+
+@dataclass(frozen=True)
+class _Question:
+    name: str
+    text: str
+    pattern: str
+    hint: str  # what the right answer looks like
+    is_secret: bool = True
+
+
 _QUESTIONS = (
-    (
+    _Question(
         "LIVE_MANAGER",
         "The email you sign in to NetHunt with",
         r"[^@\s'\"#]+@[^@\s'\"#]+\.\w+",
-        False,
+        "It is an address like name@example.com.",
+        is_secret=False,
     ),
-    (
+    _Question(
         "OFFICEIT_NETHUNT_API_KEY",
         "NetHunt token (Settings, API & MCP, Create token)",
-        r"nh_live_[\w.~+/=-]+",
-        True,
+        r"nh_live_(?!.*\.\.)[\w.~+/=-]+",
+        "It begins with nh_live_ and has no dots or stars in place of letters. The key under "
+        "«Apps and other integrations» is an older one and does not fit.",
     ),
-    (
+    _Question(
         "OFFICEIT_FINMAP_API_KEY",
         "Finmap API key (Settings, API)",
-        r"[\w.~+/=-]{8,}",
-        True,
+        r"(?!.*\.\.)[\w.~+/=-]{8,}",
+        "It is one long word, without spaces, quotes or stars.",
     ),
-    (
+    _Question(
         "OFFICEIT_TELEGRAM_BOT_TOKEN",
         "Telegram bot token (from @BotFather, after /newbot)",
         r"\d+:[\w-]{30,}",
-        True,
+        "It is a number, a colon and 35 letters and digits.",
     ),
 )
 
@@ -57,22 +69,25 @@ def write_keys(keys: dict[str, str], path: Path = KEYS) -> None:
 def main() -> None:
     keys = read_keys()
     print("Press Enter to skip a question, or to keep the answer that is there already.")
-    for name, question, pattern, is_secret in _QUESTIONS:
-        there = " [kept]" if name in keys else ""
-        while True:
-            ask = getpass if is_secret else input
-            answer = ask(f"{question}{there}: ").strip()
-            if not answer or re.fullmatch(pattern, answer):
-                break
-            print("  That does not look right. Copy it again, without quotes or spaces.")
+    print("Tokens and keys are not shown while you paste them.")
+    for question in _QUESTIONS:
+        answer = _ask(question, "[kept]" if question.name in keys else "")
         if answer:
-            keys[name] = answer
+            keys[question.name] = answer
             write_keys(keys)
-    names = [name for name, *_ in _QUESTIONS]
-    missing = [question for name, question, *_ in _QUESTIONS if name not in keys]
-    print(f"{KEYS.name} has {len([name for name in names if name in keys])} of {len(names)} keys.")
-    for question in missing:
-        print(f"  missing: {question}")
+    missing = [question.text for question in _QUESTIONS if question.name not in keys]
+    print(f"{KEYS.name} has {len(_QUESTIONS) - len(missing)} of {len(_QUESTIONS)} keys.")
+    for text in missing:
+        print(f"  missing: {text}")
+
+
+def _ask(question: _Question, note: str) -> str:
+    ask = getpass if question.is_secret else input
+    while True:
+        answer = ask(f"{' '.join(filter(None, (question.text, note)))}: ").strip()
+        if not answer or re.fullmatch(question.pattern, answer):
+            return answer
+        print(f"  That does not look right: {len(answer)} characters. {question.hint}")
 
 
 if __name__ == "__main__":
