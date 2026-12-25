@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 (2026-12-25)
+
+- NetHunt's trial allows 30 requests a minute, and `make live` gave up when they ran out. The live
+  checks and the commands now wait until the minute is over, also when a service rounds the rest of
+  it down to nothing. The running program still leaves such work to its queue.
+- `make live-keys` says what the right key looks like when it refuses one.
+
 ## 0.4.0 (2026-12-23)
 
 - NetHunt: its public API v2 instead of the one made for Zapier, because the tokens that NetHunt
