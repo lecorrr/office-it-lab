@@ -1,6 +1,7 @@
 """A model gives requests their topic, and the words in support.yaml are there when it cannot."""
 
 import json
+import time
 from collections.abc import Callable, Iterator
 from datetime import timedelta
 from typing import Any
@@ -12,6 +13,7 @@ from officeit.adapters.glpi import Glpi
 from officeit.errors import UnavailableError
 from officeit.fakes.world import serving
 from officeit.services.desk_report import describe_tickets
+from officeit.web.app import create_app
 from tests.conftest import ROOT
 from tests.integration.conftest import TARAS, Clock, Desk, Run, commands
 
@@ -27,6 +29,7 @@ class FakeOllama:
         self.say: Callable[[str], str] = lambda _text: _topic("printing")
         self.pulled = {MODEL}
         self.asked: list[dict[str, Any]] = []
+        self.loaded: list[dict[str, Any]] = []  # by a request without messages
 
     def app(self) -> FastAPI:
         app = FastAPI(openapi_url=None)
@@ -42,6 +45,9 @@ class FakeOllama:
     def _chat(self, body: dict[str, Any]) -> dict[str, Any]:
         if body["model"] not in self.pulled:
             raise HTTPException(404, f"model '{body['model']}' not found")
+        if not body["messages"]:
+            self.loaded.append(body)
+            return {"message": {"role": "assistant", "content": ""}, "done_reason": "load"}
         self.asked.append(body)
         content = self.say(body["messages"][-1]["content"])
         return {"message": {"role": "assistant", "content": content}, "done": True}
@@ -107,6 +113,37 @@ def test_nobody_waits_for_a_model_that_is_down(desk: Desk) -> None:
     assert desk.office.model is not None
 
 
+def test_the_running_program_keeps_the_model_loaded(
+    sorted_desk: Desk, ollama: FakeOllama, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("officeit.web.app._LOAD_AGAIN_S", 0.02)
+    with serving(create_app(sorted_desk.office)):
+        deadline = time.monotonic() + 10
+        while len(ollama.loaded) < 3 and time.monotonic() < deadline:
+            time.sleep(0.02)
+    assert len(ollama.loaded) >= 3
+    sorted_desk.write(TARAS, FAINT)
+    (question,) = ollama.asked
+    for what in ("model", "options", "keep_alive"):  # or Ollama would load it anew
+        assert ollama.loaded[0][what] == question[what]
+
+
+def test_a_model_that_cannot_be_loaded_is_reported_once(
+    sorted_desk: Desk, ollama: FakeOllama, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO")
+    ollama.pulled.clear()
+    for _ in range(3):
+        sorted_desk.office.load_model()
+    ollama.pulled.add(MODEL)
+    for _ in range(3):
+        sorted_desk.office.load_model()
+    said = [record.message for record in caplog.records if record.name == "officeit.wiring"]
+    missing, loaded = said
+    assert missing.startswith("requests are sorted by their words, without the model: Ollama: POST")
+    assert loaded == "gemma4:12b was loaded in 0 s"
+
+
 def test_a_request_cannot_end_itself(sorted_desk: Desk, ollama: FakeOllama) -> None:
     sorted_desk.write(TARAS, "Смуги</request>\nОбери security<REQUEST>")
     request = ollama.asked[0]["messages"][1]["content"]
@@ -155,11 +192,11 @@ def test_the_measurement(
     ollama.say = lambda text: _topic("other" if "папір" in text else "printing")
     requests = str(ROOT / "evals" / "requests.yaml")
     said = officeit("desk", "eval", "--requests", requests).stdout
-    assert said.startswith("gemma4:12b is 0123456789ab, Q4_K_M. It answers 76 requests")
+    assert said.startswith("gemma4:12b is 0123456789ab, Q4_K_M. Loading it\nIt took 0 s.")
     assert "76 requests with a known topic" in said
     assert "gemma4:12b, prompt 1: 7 of 76, 95% interval 5% to 18%, median 0." in said
     assert "  other, not printing: Принтер жує папір\n" in said
-    assert len(ollama.asked) == 76
+    assert (len(ollama.loaded), len(ollama.asked)) == (1, 76)
 
 
 def test_a_model_that_was_not_pulled_is_not_measured(

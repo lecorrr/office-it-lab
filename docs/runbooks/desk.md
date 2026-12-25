@@ -47,7 +47,12 @@ words one expects. A local model reads the whole request instead.
 3. If its interval is above the one for words, put the address into `.env` and run `make up`.
 
 If the model does not answer within 30 seconds, the words decide: a stopped Ollama makes topics
-worse and delays nothing else.
+worse and delays nothing else. The log says `requests are sorted by their words, without the model`,
+and why.
+
+The model stays in the graphics card's memory for as long as the program runs, and up to ten minutes
+longer. `ollama ps` shows how much it takes. Once the program is stopped, `ollama stop gemma4:12b`
+frees it at once.
 
 `officeit desk report` lists the topics that a technician corrected. Add such requests to
 `evals/requests.yaml`, without names, and measure again after every change of `about`, of the

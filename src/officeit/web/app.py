@@ -17,10 +17,12 @@ log = logging.getLogger(__name__)
 _PAUSE_S = 1.0
 _STALLED_AFTER_S = 120.0
 _LISTEN_AGAIN_S = 10.0
+_LOAD_AGAIN_S = 240.0  # well within the time that Ollama keeps the model
 
 
 class Background:
-    """Runs the worker and the bot's listener, and knows whether the worker is still alive."""
+    """Runs the worker, the bot's listener and what keeps the model loaded, and knows whether the
+    worker is still alive."""
 
     def __init__(self, office: Office) -> None:
         self._office = office
@@ -28,12 +30,15 @@ class Background:
         self._worker = threading.Thread(target=self._loop, name="worker")
         # Waits for Telegram most of the time, so it must not keep the process from stopping.
         self._listener = threading.Thread(target=self._listen, name="listener", daemon=True)
+        # The same goes for a model that takes minutes to load.
+        self._loader = threading.Thread(target=self._keep_the_model, name="loader", daemon=True)
         self._last_success: float | None = None
 
     def start(self) -> None:
         self._worker.start()
         if self._office.listens:
             self._listener.start()
+            self._loader.start()
 
     def stop(self) -> None:
         self._stop.set()
@@ -62,6 +67,15 @@ class Background:
                 if not self._stop.is_set():
                     log.exception("cannot read what people write to the bot")
                 self._stop.wait(_LISTEN_AGAIN_S)
+
+    def _keep_the_model(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self._office.load_model()
+            except Exception:  # without the model the words in support.yaml decide
+                if not self._stop.is_set():
+                    log.exception("the model was not loaded")
+            self._stop.wait(_LOAD_AGAIN_S)
 
 
 def create_app(office: Office, *, background: bool = True) -> FastAPI:

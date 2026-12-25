@@ -1,6 +1,7 @@
 """Builds the program from its settings. Nothing connects anywhere until it is used."""
 
 import logging
+import time
 from collections.abc import Callable, Generator
 from datetime import UTC, date, datetime, timedelta
 from functools import cached_property
@@ -127,6 +128,7 @@ class Office:
         self._crm_asked_at: datetime | None = None
         self._desk_synced_at: datetime | None = None
         self._desk_down_since: datetime | None = None
+        self._model_is_loaded: bool | None = None
 
     def close(self) -> None:
         for api in self._apis:
@@ -266,12 +268,31 @@ class Office:
 
     @cached_property
     def model(self) -> Ollama | None:
-        # The first question after a pause waits until the model is loaded.
+        """For people, who are told what became of their request once it has answered."""
         return self._model(timeout_s=30)
 
+    @cached_property
     def patient_model(self) -> Ollama | None:
-        """For measuring: it waits for an answer much longer than a person would."""
+        """For loading and measuring. From a disk it may take minutes before the first answer."""
         return self._model(timeout_s=300)
+
+    def load_model(self) -> None:
+        """Have the model in memory before anybody writes. Ollama stops loading it when the one who
+        asked gives up, so a request that waits 30 seconds would never get it there."""
+        if self.patient_model is None:
+            return
+        began = time.monotonic()
+        try:
+            self.patient_model.load()
+        except RemoteError as error:
+            if self._model_is_loaded is not False:
+                log.warning("requests are sorted by their words, without the model: %s", error)
+            self._model_is_loaded = False
+        else:
+            if not self._model_is_loaded:
+                took = time.monotonic() - began
+                log.info("%s was loaded in %.0f s", self.patient_model.model, took)
+            self._model_is_loaded = True
 
     def _model(self, timeout_s: float) -> Ollama | None:
         if not self.settings.ollama_url:

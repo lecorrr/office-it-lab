@@ -79,6 +79,7 @@ closes its ticket.
 | Only a person makes somebody a technician in GLPI | GLPI does not let the integration's account hand out such rights, and that is worth keeping: its password alone makes nobody an administrator. The plan says who should have them, and GLPI itself shows when they do |
 | The model may only name a topic from the list | Whatever a request says, the worst it can cause is a wrong topic. A technician corrects it in GLPI, and the weekly report counts such corrections |
 | The model runs on the company's own machine | Requests name people, clients and now and then a password. Email addresses and long numbers are masked before the model reads them even so |
+| The program keeps the model loaded, and so its share of the graphics card's memory | Ollama unloads a model after five quiet minutes. One that is not loaded took 72 seconds to answer when it was measured, a person's request waits 30, and Ollama stops loading once nobody waits for it. It would never have answered anybody, and only the log would have said so |
 | One file says what a computer has to be like | The setup scripts and the morning check both read `workstations.yaml`, so they cannot disagree |
 | The setup scripts check first and change only when told to | They are run on a computer somebody may already work on. The second run changes nothing |
 | SQLite | One server, a few hundred events a day, one file to back up. Development and production run the same thing |
@@ -127,9 +128,8 @@ its day comes. The morning round moves overdue plans to the next day, so this ma
 integration was down on that day. If Finmap confirms such plans by itself, unpaid invoices would
 then look paid, and plans need a date further ahead.
 
-The bot has only talked to a stand-in for Telegram, and the scenario for Make has only been run by a
-runner written from Make's documentation. [The first run on real accounts](docs/runbooks/live.md)
-goes through these as well. About computers, two things have not been seen on real hardware yet:
+The scenario for Make has only been run by a runner written from Make's documentation.
+[The first run on real accounts](docs/runbooks/live.md) goes through it as well. About computers, two things have not been seen on real hardware yet:
 BitLocker with a TPM, and RustDesk through the company's server between two networks.
 
 The setup itself has one known limit: a call that a manager transfers to a colleague is recorded

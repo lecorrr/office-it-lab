@@ -3,6 +3,7 @@
 import getpass
 import json
 import sys
+import time
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
@@ -369,11 +370,14 @@ def desk_eval(
         support = office.company.support
         cases = load_cases(requests, support)
         scores = [measure("words", support.topic_for, cases)]
-        model = office.patient_model()
+        model = office.patient_model
         if model is None:
             print("There is no model to compare with: OFFICEIT_OLLAMA_URL is not set")
         else:
-            print(f"{model.model} is {model.build()}. It answers {len(cases)} requests, wait")
+            print(f"{model.model} is {model.build()}. Loading it")
+            began = time.perf_counter()
+            model.load()
+            print(f"It took {time.perf_counter() - began:.0f} s. Now {len(cases)} requests")
             name = f"{model.model}, prompt {PROMPT}"
             scores.append(measure(name, Sorter(support, model).ask, cases))
         print(describe_scores(scores))
