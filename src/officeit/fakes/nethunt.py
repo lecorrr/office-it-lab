@@ -63,9 +63,13 @@ _RIGHT: dict[str, tuple[str, Callable[[Any], bool]]] = {
 class Refusal(Exception):
     """An answer other than 2xx, in the form NetHunt gives it."""
 
-    def __init__(self, status: int, code: str, message: str, **details: object) -> None:
+    def __init__(
+        self, status: int, code: str, message: str, *, wait_s: int | None = None, **details: object
+    ) -> None:
         super().__init__(message)
         self.status = status
+        # The documentation has this in the body, as details.retryAfterSeconds.
+        self.headers = {} if wait_s is None else {"Retry-After": str(wait_s)}
         self.body = {"error": code, "message": message, "traceId": secrets.token_hex(8)}
         if details:
             self.body["details"] = details  # type: ignore[assignment]  # the only nested value
@@ -73,7 +77,7 @@ class Refusal(Exception):
 
 def answer_refusal(_request: Request, refusal: Exception) -> Response:
     assert isinstance(refusal, Refusal)  # noqa: S101 - registered for nothing else
-    return JSONResponse(refusal.body, status_code=refusal.status)
+    return JSONResponse(refusal.body, status_code=refusal.status, headers=refusal.headers)
 
 
 @dataclass
@@ -266,7 +270,7 @@ class FakeNetHunt:
                 type=kind,
                 presets=_presets(body, []),
                 linked=linked,
-                many=bool(body.get("multiValue")),
+                many=kind == "folderLink" or bool(body.get("multiValue")),
                 required=bool(body.get("required")),
                 description=body.get("description", ""),
             )
@@ -431,6 +435,7 @@ class FakeNetHunt:
     ) -> Event:
         self._admit(request)
         event = self._note(folder_id, record_id, "comment", body, _ms(self.now()))
+        self._record(folder_id, record_id).updated = self.now()
         self.comments.append(event)
         self._maybe_lose()
         return event
@@ -485,7 +490,7 @@ class FakeNetHunt:
             raise Refusal(401, "UNAUTHORIZED", "Missing or invalid bearer token")
         if self.throttle:
             self.throttle -= 1
-            raise Refusal(429, "RATE_LIMIT_EXCEEDED", "Too many requests", retryAfterSeconds=1)
+            raise _too_many(wait_s=1)
         if self.per_minute:
             self._take_a_turn()
 
@@ -495,10 +500,7 @@ class FakeNetHunt:
         if len(self._admitted) >= self.per_minute:
             left = _MINUTE - (now - self._admitted[0])
             # Whole seconds, rounded down: whoever waits exactly that long is a little early.
-            seconds = int(left.total_seconds())
-            raise Refusal(
-                429, "RATE_LIMIT_EXCEEDED", "Too many requests", retryAfterSeconds=seconds
-            )
+            raise _too_many(wait_s=int(left.total_seconds()))
         self._admitted.append(now)
 
     def _maybe_lose(self) -> None:
@@ -622,8 +624,6 @@ class FakeNetHunt:
         expected, is_right = _RIGHT[_VALUE_TYPES[item.type]]
         if not is_right(value):
             raise _invalid(f'Field "{item.name}" expects {expected}')
-        if item.presets and value not in item.presets:
-            raise _invalid(f'Field "{item.name}" has no option "{value}"')
         if item.type == "date":
             return (_EPOCH + timedelta(milliseconds=value)).isoformat()
         if item.type == "folderLink":
@@ -643,6 +643,7 @@ def _described(item: CrmField, number: int) -> _Field:
         type=_TYPES[item.type],
         presets=list(item.options),
         linked=linked,
+        many=linked is not None,
         required=item.required,
         description=item.note,
     )
@@ -660,15 +661,23 @@ def _test(operator: str, kind: str, have: Any, value: Any) -> bool:
         raise _invalid(f"This stand-in does not know the operator {operator}")
     if isinstance(have, list):
         return any(_test(operator, kind, one, value) for one in have)
-    if kind == "phoneNumber":  # the number counts, and not how it is written
-        return re.sub(r"\D", "", str(have)) == re.sub(r"\D", "", str(value))
+    if kind == "phoneNumber":  # the number counts, and neither its form nor the country's code
+        return _subscriber(have) == _subscriber(value)
     if isinstance(have, str):
         return have.lower() == str(value).lower()
     return bool(have == value)
 
 
+def _subscriber(number: Any) -> str:
+    return re.sub(r"\D", "", str(number))[-9:]
+
+
 def _invalid(message: str) -> Refusal:
     return Refusal(400, "INVALID_REQUEST", message)
+
+
+def _too_many(wait_s: int) -> Refusal:
+    return Refusal(429, "RATE_LIMIT_EXCEEDED", "RATE_LIMIT_EXCEEDED", wait_s=wait_s)
 
 
 def folder_id(key: str) -> str:
