@@ -52,8 +52,8 @@ flowchart LR
   client wrote become spaces.
 - A scenario that starts with a webhook is
   [switched off by its first error](https://help.make.com/scenario-settings). Here a request that
-  NetHunt does not answer goes to "Try again later" instead: Make stores the run and repeats it
-  three times, a quarter of an hour apart.
+  NetHunt does not answer goes to "Try again later" instead: the website is told `200 Accepted`, and
+  Make stores the run and repeats it three times, a quarter of an hour apart.
 - That has a price. If NetHunt saved a contact and its answer was lost on the way, the repeat makes
   a second one. `officeit crm audit` names both.
 - "Process data in order" is off, because a stored run would hold back every lead after it.
@@ -63,13 +63,22 @@ Make has ready modules for NetHunt as well. The scenario sends plain requests in
 can be tried here without an account. They use version 3 of Make's HTTP app, which the editor calls
 "HTTP (legacy)" since there is a version 4.
 
-## What was checked, and what was not
+## What was checked
 
 `tests/makecom` runs the file against the stand-in for NetHunt and checks the same promises as
 `tests/n8n`, and what happens while NetHunt is down. It does so with a small runner written from
-Make's documentation, which refuses anything it does not know. Make itself imported the file on
-27 December 2026 as it is. **It has not run there yet**: that is a step in
-[the first run on real accounts](../docs/runbooks/live.md).
+Make's documentation, which refuses anything it does not know.
+
+On 27 December 2026 Make itself imported the file as it is and ran it in front of a real NetHunt, and
+`make live-form` passed: a new client got a contact, the same one again a second message on it, a lead
+without a phone was sent back, and one without the key was refused.
+
+The first attempt also showed a failure that nobody had planned. The key for NetHunt was wrong, so
+NetHunt refused two leads from the same number, and Make kept them. A quarter of an hour later, with
+the key corrected, it delivered both by itself. The first created the contact. The second, here, found
+it and only added its message:
+
+![The scenario in Make: the kept lead has gone from "Is it known" to "Known client"](../docs/images/make.png)
 
 `lead-form.blueprint.json` is written by `build_scenario.py`, which takes the names of the fields
 from `company/nethunt.yaml`. Change the script, not the file.

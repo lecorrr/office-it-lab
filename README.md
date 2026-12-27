@@ -8,7 +8,7 @@ The IT department of a small B2B company as code: who has access to what, how th
 up, how the phones ring, how a payment finds its deal, and who helps when something breaks. The
 company, Autolan, is invented: twelve people who sell cars and arrange their transport. Its
 systems are the ones such firms in Ukraine use: Google Workspace, NetHunt CRM, Finmap, an Asterisk
-PBX, a GLPI help desk, n8n and Telegram.
+PBX, a GLPI help desk, n8n, Make and Telegram.
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,7 @@ flowchart LR
 | Nobody answers | The client is owed a call back within 15 working minutes. If it does not happen, the head of the department hears about it in Telegram, once |
 | An invoice is issued | Finmap expects the money. When the bank reports it, the deal is marked as paid; part payments leave the rest expected. A payment that could belong to two deals is never guessed: a person is asked |
 | The CRM is set up, drifts or fills with junk | `officeit crm apply` creates the folders and fields that NetHunt lacks. `officeit crm check` compares the live workspace with its description, and `officeit crm audit` finds duplicates, wrong numbers, forgotten deals and records without an owner |
-| A lead comes from the website | n8n checks it, finds or creates the contact and leaves the message on it. [The same form for Make](makecom) is ready to import |
+| A lead comes from the website | n8n checks it, finds or creates the contact and leaves the message on it. [The same form for Make](makecom) needs no server of your own |
 
 What the technician sees when Iryna writes to the bot that her client cannot hear her. The card in
 the dashed box is for them only:
@@ -113,7 +113,7 @@ http://127.0.0.1:8833; it builds the NetHunt node first, which takes Node 22.18 
 | Help desk | A real GLPI 12: in the pipeline an employee asks the bot, a technician answers in GLPI and the employee confirms. The same contract tests run on GLPI and on its stand-in. Telegram is a stand-in there. On 23 December 2026 one request went through the real one, from a phone: a number, a text, a photo, the solution and the button that confirms it |
 | Computers | The scripts set up the pipeline's own machines, an Ubuntu 24.04 with every program and a Windows Server 2025. What a server may lack, a TPM for BitLocker and winget, is checked on an invented Windows only |
 | n8n node and workflows | A real n8n 2.50 with the node installed as a community package |
-| The form in Make | A small runner written from Make's documentation, with the stand-in for NetHunt. Make itself has imported the file as it is, and **not run it yet** |
+| The form in Make | In the tests a small runner written from Make's documentation, with the stand-in for NetHunt. On 27 December 2026 [it ran in Make itself](makecom/README.md#what-was-checked), in front of a real NetHunt. Two leads that NetHunt refused at first were kept and delivered later |
 | Topics of requests | `make eval` counts how many of 76 requests get the right one. Gemma 4 12B in 4 bits manages 71 (93%, 95% interval 86 to 97%) on an RTX 4060 Ti, half a second each, and words alone 29 (38%, 28 to 49%). Three of its five mistakes take a broken battery, keyboard or monitor for a request for a new one. Four requests give it orders, and it followed none. The requests are invented, and they and the prompt were written before any model saw them |
 | NetHunt and Finmap | Stand-ins on every run, which lose answers, throttle and forget webhooks on purpose. On 27 December 2026 the same contract tests ran on real accounts of both, with one invoice from beginning to end: 20 of 21 passed. The one that failed showed that Finmap lists a payment seconds after it reports it, so the program would have missed payments. [What else the real services taught](ARCHITECTURE.md#what-was-assumed) |
 | Google Workspace | A stand-in only, written from the published API documentation |
