@@ -124,36 +124,73 @@ def test_the_bot_is_led_through_one_request(
     assert "PASSED: ticket" in said
 
 
-def test_the_form_is_tried_and_tidied_up_after(
-    world: World,
-    url: str,
-    key_file: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+@pytest.fixture
+def crm(url: str, key_file: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[httpx.Client]:
+    """What Make sends to NetHunt. The webhook in front of it knows one key, `form-key`."""
     assert key_file.exists()
     blueprint = json.loads(
         (ROOT / "makecom" / "lead-form.blueprint.json").read_text(encoding="utf-8")
     )
+    headers = {"Authorization": f"Bearer {NETHUNT_KEY}"}
+    with httpx.Client(base_url=f"{url}/nethunt", headers=headers) as client:
+        scenario = Scenario(blueprint, client, BASE_URL)
+
+        def post(
+            _url: str, json: dict[str, Any], headers: dict[str, str], **_: Any
+        ) -> httpx.Response:
+            if headers.get("x-make-apikey") != "form-key":
+                return httpx.Response(401, text="Unauthorized.")
+            answer = scenario.receive(json)
+            if answer is None:  # no module has answered, so Make does
+                return httpx.Response(200, text="Accepted")
+            return httpx.Response(answer.status, json=answer.body)
+
+        monkeypatch.setattr(httpx, "post", post)
+        yield client
+
+
+def test_the_form_is_tried_and_tidied_up_after(
+    world: World,
+    crm: httpx.Client,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert not crm.is_closed
     before = set(world.nethunt.records)
-    client = httpx.Client(
-        base_url=f"{url}/nethunt", headers={"Authorization": f"Bearer {NETHUNT_KEY}"}
-    )
-    scenario = Scenario(blueprint, client, BASE_URL)
-
-    def post(_url: str, json: dict[str, Any], headers: dict[str, str], **_: Any) -> httpx.Response:
-        if headers.get("x-make-apikey") != "form-key":
-            return httpx.Response(401, text="Unauthorized")
-        answer = scenario.receive(json)
-        assert answer is not None
-        return httpx.Response(answer.status, json=answer.body)
-
-    monkeypatch.setattr(httpx, "post", post)
     _answers(monkeypatch, "https://hook.eu2.make.com/abc", "form-key")
-    with client:
-        form.main()
+    form.main()
     said = capsys.readouterr().out
     assert said.count("OK ") == 4
     assert "['Заявка з сайту: Потрібен автовоз', 'Заявка з сайту: Потрібен автовоз']" in said
     assert said.endswith("PASSED\n")
     assert set(world.nethunt.records) == before
+
+
+@pytest.mark.parametrize(
+    ("form_key", "nethunt_key", "hint"),
+    [
+        ("another", f"Bearer {NETHUNT_KEY}", "Make has another key for this webhook"),
+        ("form-key", NETHUNT_KEY, "it has to be «Bearer nh_live_...»"),
+    ],
+)
+def test_a_wrong_key_is_named_at_once(
+    crm: httpx.Client,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    form_key: str,
+    nethunt_key: str,
+    hint: str,
+) -> None:
+    crm.headers["Authorization"] = nethunt_key
+    _answers(monkeypatch, "https://hook.eu2.make.com/abc", form_key)
+    with pytest.raises(SystemExit, match="FAILED"):
+        form.main()
+    said = capsys.readouterr().out
+    assert hint in said
+    assert "the same client again" not in said
+
+
+def test_a_key_that_was_not_pasted_is_noticed(monkeypatch: pytest.MonkeyPatch) -> None:
+    _answers(monkeypatch, "https://hook.eu2.make.com/abc", "")
+    with pytest.raises(SystemExit, match="nothing was pasted"):
+        form.main()

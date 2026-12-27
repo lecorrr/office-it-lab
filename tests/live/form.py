@@ -19,6 +19,12 @@ from officeit.wiring import Office
 from tests.live.keys import KEYS, ROOT
 
 CONTACTS, PHONE = "Контакти", "Телефон"
+# What Make itself answers while something is not set up yet.
+_HINTS = {
+    "Unauthorized": "Make has another key for this webhook. Credentials, Keys, Edit replaces it.",
+    "Accepted": "The scenario stopped on its way, and its incomplete executions in Make say where. "
+    "With 401 from NetHunt the keychain is wrong: it has to be «Bearer nh_live_...».",
+}
 
 
 def main() -> None:
@@ -26,13 +32,18 @@ def main() -> None:
     if not url.startswith("https://hook."):
         sys.exit("that is not the address of a webhook in Make")
     key = getpass("The API key you gave to the webhook: ").strip()
+    if not key:
+        sys.exit("nothing was pasted; in most terminals that is Ctrl+Shift+V")
     number = f"044 000 {secrets.randbelow(10_000):04}"  # no subscriber's number begins with a zero
     lead = {"name": "Перевірка форми", "phone": number, "message": "Потрібен автовоз"}
+    if not (
+        _send("without the key", url, "", lead, 401, "Unauthorized")
+        and _send("a new client", url, key, lead, 201, "created")
+    ):
+        sys.exit("FAILED")
     ok = [
-        _send("without the key", url, "", lead, {401, 403}),
-        _send("a new client", url, key, lead, {201}),
-        _send("the same client again", url, key, lead, {200}),
-        _send("without a phone", url, key, {"name": "Перевірка форми"}, {422}),
+        _send("the same client again", url, key, lead, 200, "known"),
+        _send("without a phone", url, key, {"name": "Перевірка форми"}, 422, "errors"),
     ]
     with TemporaryDirectory() as folder:
         settings = Settings(
@@ -51,11 +62,13 @@ def main() -> None:
     print("PASSED")
 
 
-def _send(what: str, url: str, key: str, lead: dict[str, str], expected: set[int]) -> bool:
+def _send(what: str, url: str, key: str, lead: dict[str, str], status: int, word: str) -> bool:
     headers = {"x-make-apikey": key} if key else {}
     answer = httpx.post(url, json=lead, headers=headers, timeout=60)
-    is_right = answer.status_code in expected
+    is_right = answer.status_code == status and word in answer.text
     print(f"{'OK    ' if is_right else 'WRONG '} {what}: {answer.status_code} {answer.text[:300]}")
+    if not is_right:
+        print(*(f"       {hint}" for said, hint in _HINTS.items() if said in answer.text), sep="\n")
     return is_right
 
 
