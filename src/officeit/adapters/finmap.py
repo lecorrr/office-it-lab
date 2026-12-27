@@ -1,7 +1,7 @@
 """Finmap's API v2.2: https://api.finmap.online
 
-Its limit is 10 requests in 5 seconds and 120 a minute for the whole company, and a request
-over it is refused with 429 and Retry-After.
+Its limits are 10 requests in 5 seconds and 120 a minute for the whole company, and a request
+over them is refused with 429 and Retry-After.
 """
 
 import itertools

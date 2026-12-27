@@ -80,6 +80,27 @@ def test_the_day_of_a_plan_never_comes(lab: Lab) -> None:
     assert len(_planned(lab)) == 3
 
 
+def test_a_morning_with_many_invoices_keeps_to_finmaps_limits(lab: Lab) -> None:
+    crm = lab.office.company.crm
+    for number in range(40):
+        invoice = {
+            "title": f"Рейс {number}",
+            "company": "Гараж 12",
+            "service": "Доставка авто",
+            "stage": "Рахунок виставлено",
+            "amount": 1000 + number,
+            "invoice": f"АЛ-2{number:03}",
+            "due_on": "2026-12-10",
+        }
+        fields = {crm.field("deals", key): value for key, value in invoice.items()}
+        lab.world.nethunt.add("deals", fields)
+    for morning in ("25.12", "26.12"):  # the first plans them, and the second moves them on
+        lab.clock.forward(days=1)
+        lab.office.work_once()
+        assert [day for _, day in _planned(lab).values()] == [morning] * 43
+    assert max(lab.clock.slept) == 5
+
+
 def test_the_plan_follows_the_deal(lab: Lab) -> None:
     lab.edit_deal(SEDANS, amount=190000, due_on="2026-12-30")
     lab.work()
@@ -425,13 +446,6 @@ def test_a_plan_whose_answer_was_lost_is_found_again(lab: Lab) -> None:
     lab.work()
     assert _planned(lab)[title] == (22000, "28.12")
     assert lab.world.messages == []
-
-
-def test_finmap_asking_to_slow_down_is_obeyed(lab: Lab) -> None:
-    lab.world.finmap.throttle = 2
-    lab.world.finmap.receive(94500, "Рахунок АЛ-1042")
-    lab.work()
-    assert lab.deal(TRUCK)["stage"] == "Оплачено"
 
 
 def test_a_manager_is_asked_once_for_what_the_deal_lacks(lab: Lab) -> None:

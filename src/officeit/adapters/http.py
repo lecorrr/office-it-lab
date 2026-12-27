@@ -35,7 +35,7 @@ class Pace:
     for it. More than `patience_s` is not waited for, and the caller is told at once."""
 
     pauses_s: tuple[float, ...] = (1.0, 4.0)
-    patience_s: float = 4.0
+    patience_s: float = 5.0  # as long as Finmap's shorter limit
     sleep: Callable[[float], None] = time.sleep
 
 

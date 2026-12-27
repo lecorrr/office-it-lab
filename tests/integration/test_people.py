@@ -131,7 +131,7 @@ def test_google_is_given_time_to_notice_a_new_account(lab: Lab) -> None:
     lab.world.google.unseen_for = 2
     _apply(lab)
     assert lab.world.google.groups_of(JOINER) == {"all", "sales"}
-    assert lab.slept == [2, 4]
+    assert lab.clock.slept == [2, 4]
 
 
 def test_a_run_that_broke_off_is_finished_by_the_next_one(lab: Lab) -> None:

@@ -1,6 +1,7 @@
 """The part of Finmap's API v2.2 that the integration uses: https://api.finmap.online"""
 
 import hmac
+import math
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -10,6 +11,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from officeit.fakes.hooks import Hook, JsonBody, silent
+
+_LIMITS = ((timedelta(seconds=5), 10), (timedelta(minutes=1), 120))
 
 
 @dataclass
@@ -31,13 +34,12 @@ class FakeFinmap:
     accounts: dict[str, str] = field(default_factory=dict)  # label -> id
     categories: dict[str, str] = field(default_factory=dict)
     operations: dict[str, _Operation] = field(default_factory=dict)
-    # The next requests are refused with 429, as over the real limit of 10 in 5 seconds.
-    throttle: int = 0
     # The next income is created, and its answer is lost.
     lose_next_answer: bool = False
     # The list shows what was there this long ago. The real one was up to three seconds late.
     list_delay: timedelta = timedelta(seconds=3)
     _past: list[tuple[datetime, dict[str, _Operation]]] = field(default_factory=list)
+    _admitted: list[datetime] = field(default_factory=list)  # within the last minute
 
     def set_up(self, account: str, categories: tuple[str, ...]) -> None:
         self.accounts[account] = secrets.token_hex(12)
@@ -194,9 +196,13 @@ class FakeFinmap:
     def _admit(self, request: Request) -> None:
         if not hmac.compare_digest(request.headers.get("apiKey", ""), self.api_key):
             raise HTTPException(401, "Unauthorized.")
-        if self.throttle:
-            self.throttle -= 1
-            raise HTTPException(429, "Too Many Requests", headers={"Retry-After": "1"})
+        now = self.now()
+        for window, limit in _LIMITS:
+            recent = [moment for moment in self._admitted if now - moment < window]
+            if len(recent) >= limit:
+                wait_s = math.ceil((window - (now - recent[0])).total_seconds())
+                raise HTTPException(429, "Too Many Requests", headers={"Retry-After": f"{wait_s}"})
+        self._admitted = [*recent, now]
 
     def _tell(self, event: str, item: _Operation) -> None:
         """The webhook goes out at once, and the list follows."""

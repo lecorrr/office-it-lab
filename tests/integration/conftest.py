@@ -46,6 +46,7 @@ NEWCOMER = "maksym.rudenko"
 @dataclass
 class Clock:
     moment: datetime
+    slept: list[float] = field(default_factory=list)  # what the program has waited for
 
     def __call__(self) -> datetime:
         return self.moment
@@ -54,6 +55,7 @@ class Clock:
         self.moment += timedelta(**amount)
 
     def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
         self.forward(seconds=seconds)
 
 
@@ -66,7 +68,6 @@ class Lab:
     pbx: FakePbx
     clock: Clock
     url: str
-    slept: list[float]
     _calls: int = field(default=0)
 
     def work(self) -> None:
@@ -158,7 +159,6 @@ def lab(company: Company, clock: Clock, tmp_path: Path) -> Iterator[Lab]:
     world = World(company, clock)
     world.populate()
     pbx = FakePbx(tmp_path / "pbx" / "office")
-    slept: list[float] = []
     with serving(world.app()) as fakes_url, serving(pbx.app()) as pbx_url:
         settings = Settings(
             _env_file=None,
@@ -179,12 +179,12 @@ def lab(company: Company, clock: Clock, tmp_path: Path) -> Iterator[Lab]:
             pbx_spool_dir=tmp_path / "pbx" / "calls",
             pbx_recordings_dir=tmp_path / "pbx" / "recordings",
         )
-        office = Office(settings, company=company, now=clock, pace=Pace(sleep=slept.append))
+        office = Office(settings, company=company, now=clock, pace=Pace(sleep=clock.sleep))
         with serving(create_app(office, background=False)) as url:
             hook = http_hook(url, HOOK_TOKEN)
             world.nethunt.hook = world.finmap.hook = hook
             office.crm.refresh()
-            yield Lab(office, world, pbx, clock, url, slept)
+            yield Lab(office, world, pbx, clock, url)
         office.close()
 
 
@@ -244,7 +244,7 @@ def desk(lab: Lab) -> Iterator[Desk]:
         "glpi_agent_password": SecretStr(AGENT_PASSWORD),
     }
     settings = lab.office.settings.model_copy(update=with_glpi)
-    pace = Pace(sleep=lab.slept.append)
+    pace = Pace(sleep=lab.clock.sleep)
     office = Office(settings, company=lab.office.company, now=lab.clock, pace=pace)
     glpi = lab.world.glpi
     office.desk_setup.apply()

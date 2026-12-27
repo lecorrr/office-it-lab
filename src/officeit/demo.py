@@ -72,7 +72,7 @@ def run(company: Company, say: Callable[[str], None]) -> None:
                 _settings(root, fakes_url, pbx_url),
                 company=company,
                 now=day,
-                pace=Pace(sleep=lambda _s: None),
+                pace=Pace(sleep=lambda seconds: day.go_on(timedelta(seconds=seconds))),
             )
             with serving(create_app(office, background=False)) as url:
                 world.nethunt.hook = world.finmap.hook = http_hook(url, _TOKEN)

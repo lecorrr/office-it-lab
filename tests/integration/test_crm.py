@@ -259,7 +259,7 @@ def test_the_queue_does_not_wait_for_the_minute_to_end(lab: Lab) -> None:
     with pytest.raises(UnavailableError, match="429") as caught:
         lab.office.crm.refresh()
     assert caught.value.retry_after_s == 60
-    assert lab.slept == []
+    assert lab.clock.slept == []
 
 
 # Mistakes
