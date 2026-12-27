@@ -435,7 +435,6 @@ class FakeNetHunt:
     ) -> Event:
         self._admit(request)
         event = self._note(folder_id, record_id, "comment", body, _ms(self.now()))
-        self._record(folder_id, record_id).updated = self.now()
         self.comments.append(event)
         self._maybe_lose()
         return event
@@ -457,6 +456,7 @@ class FakeNetHunt:
         record = self._record(folder_id, record_id)
         if not str(body.get("text", "")).strip():
             raise _invalid("text should not be empty")
+        record.updated = self.now()  # a note counts as a change, as in the real one
         return self._event(record, kind, time) | {"text": body["text"]}
 
     def _event(self, record: _Record, kind: str, time: int) -> Event:

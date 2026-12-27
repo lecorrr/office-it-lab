@@ -372,7 +372,8 @@ def desk_eval(
         scores = [measure("words", support.topic_for, cases)]
         model = office.patient_model
         if model is None:
-            print("There is no model to compare with: OFFICEIT_OLLAMA_URL is not set")
+            print("There is no model to compare with. For one in Ollama on this machine:")
+            print("OFFICEIT_OLLAMA_URL=http://127.0.0.1:11434 make eval")
         else:
             print(f"{model.model} is {model.build()}. Loading it")
             began = time.perf_counter()

@@ -36,8 +36,8 @@ class FakeFinmap:
     operations: dict[str, _Operation] = field(default_factory=dict)
     # The next income is created, and its answer is lost.
     lose_next_answer: bool = False
-    # The list shows what was there this long ago. The real one was up to three seconds late.
-    list_delay: timedelta = timedelta(seconds=3)
+    # The list shows what was there this long ago. The real one was up to 4.3 seconds late.
+    list_delay: timedelta = timedelta(seconds=5)
     _past: list[tuple[datetime, dict[str, _Operation]]] = field(default_factory=list)
     _admitted: list[datetime] = field(default_factory=list)  # within the last minute
 

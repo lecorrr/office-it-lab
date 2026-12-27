@@ -20,7 +20,7 @@ from officeit.core.records import CENT
 from officeit.errors import ConfigError, ConflictError, NotFoundError, UnavailableError
 
 BASE_URL = "https://api.finmap.online"
-# The list shows what was created, changed or deleted a few seconds late. Three were seen.
+# The list shows what was created, changed or deleted a few seconds late: up to 4.3 when measured.
 LIST_DELAY = timedelta(seconds=15)
 
 _PAGE = 100

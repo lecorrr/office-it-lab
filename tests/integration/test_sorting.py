@@ -215,4 +215,5 @@ def test_a_measurement_without_a_model(
     officeit = commands(desk.office.settings, clock, monkeypatch)
     said = officeit("desk", "eval", "--requests", str(ROOT / "evals" / "requests.yaml")).stdout
     assert "  words: 29 of 76, 95% interval 28% to 49%" in said
-    assert "There is no model to compare with: OFFICEIT_OLLAMA_URL is not set" in said
+    assert "There is no model to compare with" in said
+    assert "OFFICEIT_OLLAMA_URL=http://127.0.0.1:11434 make eval" in said
