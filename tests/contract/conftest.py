@@ -2,7 +2,7 @@
 
 `make live` runs the second half with the keys that `make live-keys` puts into .env.live. It creates
 what company/nethunt.yaml and finance.yaml describe, and then two companies, a contact, two deals
-and three incomes for «Перевірка інтеграції», which it deletes again. What was sent and received is
+and some incomes for «Перевірка інтеграції», which it deletes again. What was sent and received is
 in out/live.log, without the keys.
 """
 
@@ -11,7 +11,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -33,28 +33,48 @@ LOG = ROOT / "out" / "live.log"
 _FACTS: list[str] = []
 
 
+class _Clock:
+    """The stand-ins' time: the real one, which a wait moves on at once."""
+
+    def __init__(self) -> None:
+        self._ahead = timedelta()
+
+    def __call__(self) -> datetime:
+        return datetime.now(UTC) + self._ahead
+
+    def sleep(self, seconds: float) -> None:
+        self._ahead += timedelta(seconds=seconds)
+
+
 @dataclass
 class Site:
     office: Office
     manager: str  # a user of the NetHunt workspace
-    real: bool = False
+    sleep: Callable[[float], None]
     facts: list[str] = field(default_factory=list)
     waits_s: list[float] = field(default_factory=list)  # for the services' limits
 
     def eventually[T](
         self, what: str, look: Callable[[], T], enough: Callable[[T], object] = bool
     ) -> T:
-        """A real service may need a moment before what was written can be found."""
-        began = time.monotonic() - sum(self.waits_s)
-
-        def passed_s() -> float:
-            return time.monotonic() - sum(self.waits_s) - began
-
-        while not enough(found := look()) and self.real and passed_s() < 60:
-            time.sleep(3)
-        if passed_s() > 2:
-            self.facts.append(f"{what}: after {passed_s():.0f} s")
+        """A service may need a moment before what was written can be found."""
+        found, took_s = self.wait_for(look, enough)
+        if took_s >= 2:
+            self.facts.append(f"{what}: after {took_s:.0f} s")
         return found
+
+    def wait_for[T](
+        self, look: Callable[[], T], enough: Callable[[T], object] = bool
+    ) -> tuple[T, float]:
+        """What was found in the end, and the seconds it took without the waits for limits."""
+        began, waited_s = self.office.now(), sum(self.waits_s)
+
+        def took_s() -> float:
+            return (self.office.now() - began).total_seconds() - (sum(self.waits_s) - waited_s)
+
+        while not enough(found := look()) and took_s() < 60:
+            self.sleep(1)
+        return found, took_s()
 
 
 @pytest.fixture(scope="session", params=BOTH)
@@ -65,7 +85,8 @@ def site(
     if request.param == "real":
         yield from _real_site(company, folder)
         return
-    world = World(company, lambda: datetime.now(UTC))
+    clock = _Clock()
+    world = World(company, clock)
     with serving(world.app()) as url:
         settings = Settings(
             _env_file=None,
@@ -76,8 +97,8 @@ def site(
             finmap_api_key=SecretStr(FINMAP_KEY),
             finmap_url=f"{url}/finmap",
         )
-        office = Office(settings, company=company)
-        yield Site(office, company.access.email("taras.melnyk"))
+        office = Office(settings, company=company, now=clock, pace=Pace(sleep=clock.sleep))
+        yield Site(office, company.access.email("taras.melnyk"), clock.sleep)
         office.close()
 
 
@@ -106,7 +127,7 @@ def _real_site(company: Company, folder: Path) -> Iterator[Site]:
         api._client.event_hooks = {"response": [_write_down]}
     _set_up(office)
     _write_scenario(office, keys["LIVE_MANAGER"])
-    yield Site(office, keys["LIVE_MANAGER"], real=True, facts=_FACTS, waits_s=waits_s)
+    yield Site(office, keys["LIVE_MANAGER"], time.sleep, _FACTS, waits_s)
     if waits_s:
         _FACTS.append(f"Limits on requests: {len(waits_s)} waits, {sum(waits_s):.0f} s in all")
     office.close()
@@ -146,7 +167,8 @@ def _write_down(response: httpx.Response) -> None:
     sent, got = request.content.decode(), response.read().decode(errors="replace")
     with LOG.open("a", encoding="utf-8") as log:
         log.write(
-            f"\n{request.method} {request.url}\n{sent}\n-> {response.status_code}\n{got[:4000]}\n"
+            f"\n{datetime.now(UTC):%H:%M:%S.%f} {request.method} {request.url}\n{sent}\n"
+            f"-> {response.status_code}\n{got[:4000]}\n"
         )
 
 

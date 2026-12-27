@@ -9,10 +9,11 @@ from typing import Any
 
 import pytest
 
-from officeit.adapters.finmap import Finmap
+from officeit.adapters.finmap import LIST_DELAY, Finmap
 from officeit.core.deals import PlannedIncome
 from officeit.errors import ConfigError, ConflictError
 from officeit.wiring import Office
+from tests.contract.conftest import Site
 
 
 @pytest.fixture(scope="module")
@@ -45,16 +46,40 @@ def _find(finmap: Finmap, external_id: str, *, approved: bool) -> list[dict[str,
 
 
 def test_money_dated_in_the_future_is_not_counted_as_received(
-    finmap: Finmap, planned: PlannedIncome
+    finmap: Finmap, planned: PlannedIncome, site: Site
 ) -> None:
-    (found,) = _find(finmap, planned.external_id, approved=False)
+    (found,), _ = site.wait_for(lambda: _find(finmap, planned.external_id, approved=False))
     assert Decimal(str(found["sum"])) == Decimal("12.34")
     assert _find(finmap, planned.external_id, approved=True) == []
     assert finmap.received(str(found["operationId"])) is None
 
 
+def test_the_list_is_late_by_less_than_the_program_allows(
+    office: Office, finmap: Finmap, income: PlannedIncome, site: Site
+) -> None:
+    """All rounds use one external id, so this shows as well that it is free again afterwards."""
+    account = office.company.finance.account
+    own = replace(income, external_id=f"{income.external_id}1")
+
+    def listed() -> list[dict[str, Any]]:
+        return _find(finmap, own.external_id, approved=False)
+
+    late_s = []
+    for _ in range(3):
+        assert finmap.plan_income(own, account)
+        began = office.now()
+        site.wait_for(listed)
+        late_s.append((office.now() - began).total_seconds())
+        assert finmap.drop_income(own.external_id)
+        began = office.now()
+        site.wait_for(listed, lambda items: not items)
+        late_s.append((office.now() - began).total_seconds())
+    site.facts.append(f"Finmap's list was up to {max(late_s):.1f} s late in {len(late_s)} changes")
+    assert max(late_s) < LIST_DELAY.total_seconds()
+
+
 def test_an_external_id_is_used_once(
-    office: Office, finmap: Finmap, planned: PlannedIncome
+    office: Office, finmap: Finmap, planned: PlannedIncome, site: Site
 ) -> None:
     with pytest.raises(ConflictError):
         finmap._api.write(
@@ -62,18 +87,22 @@ def test_an_external_id_is_used_once(
         )
     # Which is why planning the same income again changes it and does not double it.
     finmap.plan_income(replace(planned, amount=Decimal(20)), office.company.finance.account)
-    (found,) = _find(finmap, planned.external_id, approved=False)
+    (found,), _ = site.wait_for(
+        lambda: _find(finmap, planned.external_id, approved=False),
+        lambda items: [Decimal(str(item["sum"])) for item in items] == [Decimal(20)],
+    )
     assert Decimal(str(found["sum"])) == Decimal(20)
 
 
 def test_money_received_is_neither_changed_nor_deleted(
-    office: Office, finmap: Finmap, income: PlannedIncome
+    office: Office, finmap: Finmap, income: PlannedIncome, site: Site
 ) -> None:
     account = office.company.finance.account
     yesterday = office.today - timedelta(days=1)
     received = replace(income, external_id=f"{income.external_id}0", on=yesterday)
     assert finmap.plan_income(received, account)  # dated in the past, so Finmap has it as received
     try:
+        site.sleep(LIST_DELAY.total_seconds())
         later = replace(received, amount=Decimal(99), on=office.today + timedelta(days=9))
         assert not finmap.plan_income(later, account)
         assert not finmap.drop_income(received.external_id)

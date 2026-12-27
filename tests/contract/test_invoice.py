@@ -65,7 +65,10 @@ def test_an_invoice_is_expected_in_finmap_and_then_paid_in_nethunt(
     )
     assert office.worker.run_due() >= 1
     assert office.store.jobs.failed() == []
-    assert _incomes(office, invoiced, received=False) == [AMOUNT]
+    assert site.eventually(
+        "Finmap lists the income that is expected",
+        lambda: _incomes(office, invoiced, received=False),
+    ) == [AMOUNT]
 
     # The accountant confirms the income: the money came today.
     path = f"/v2.2/operations/income/byExternalId/{plan_id(invoiced, 1)}"

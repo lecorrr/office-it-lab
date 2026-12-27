@@ -172,15 +172,29 @@ def test_what_was_changed_can_be_asked_for(
     after = site.eventually(
         "NetHunt reports a changed deal",
         lambda: max(change.at_ms for change in changed(DEALS) if change.record.id == deal.id),
-        lambda at_ms: at_ms > before or not site.real,
+        lambda at_ms: at_ms > before,
     )
     assert after >= before
     assert changed(DEALS) == sorted(changed(DEALS), key=lambda change: change.at_ms)
-    nethunt.comment(DEALS, deal.id, "Перевірка інтеграції: коментар")
-    noted = max(change.at_ms for change in changed(DEALS) if change.record.id == deal.id)
-    site.facts.append(
-        f"NetHunt {'counts' if noted > after else 'does not count'} a comment as a change"
-    )
+
+
+@pytest.mark.parametrize("what", ["a comment", "a call"])
+def test_whether_a_note_is_a_change(nethunt: NetHunt, deal: Record, site: Site, what: str) -> None:
+    """Either is fine: a record that comes up again is read again. This is for the record."""
+    now = datetime.now(UTC)
+    since_ms = round((now - timedelta(minutes=10)).timestamp() * 1000)
+
+    def changed_at() -> int:
+        changes = nethunt.changed_since(DEALS, since_ms)
+        return max(change.at_ms for change in changes if change.record.id == deal.id)
+
+    before = changed_at()
+    if what == "a comment":
+        nethunt.comment(DEALS, deal.id, "Перевірка інтеграції: коментар")
+    else:
+        nethunt.log_call(DEALS, deal.id, "Перевірка інтеграції: дзвінок", now, seconds=1)
+    counts = "counts" if changed_at() > before else "does not count"
+    site.facts.append(f"NetHunt {counts} {what} as a change")
 
 
 def test_a_call_can_be_recognised_later(nethunt: NetHunt, contact: Record, site: Site) -> None:
