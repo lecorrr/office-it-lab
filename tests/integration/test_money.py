@@ -61,12 +61,23 @@ def _webhooks_lost(lab: Lab) -> Iterator[None]:
 def test_every_invoice_is_expected_and_an_overdue_one_stays_in_the_future(lab: Lab) -> None:
     assert _planned(lab) == {
         SEDANS: (186000, "25.12"),
-        VANS: (47000, "23.12"),
-        TRUCK: (94500, "22.12"),  # due on the 15th; dated tomorrow, or it would count as paid
+        VANS: (47000, "24.12"),  # due on the 23rd
+        TRUCK: (94500, "24.12"),  # due on the 15th, and that would count as paid
     }
     operation = lab.world.finmap.planned()[plan_id(lab.record_id("deals", TRUCK), 1)]
     assert operation.comment == "Рахунок АЛ-1042 до 15.12.2026, Вектор Авто: Автовоз на березень"
     assert operation.category == "Перевезення"
+
+
+def test_the_day_of_a_plan_never_comes(lab: Lab) -> None:
+    """Nobody says whether Finmap takes a plan for money on its day, so it is moved on before."""
+    for machine_is_on in (True, True, False, True, True):
+        lab.clock.forward(days=1)
+        first = min(day for _, day in _planned(lab).values())
+        assert first > f"{lab.office.today:%d.%m}"
+        if machine_is_on:
+            lab.office.work_once()
+    assert len(_planned(lab)) == 3
 
 
 def test_the_plan_follows_the_deal(lab: Lab) -> None:

@@ -10,6 +10,10 @@ from officeit.core.company import Company, Finance
 from officeit.core.records import Record, day, money, text
 
 ZERO = Decimal(0)
+# The least that a planned income is dated ahead. Finmap counts income dated today as received, and
+# does not say what becomes of a plan when its day comes. So the day never comes: every morning the
+# plans are moved on, and one morning may be missed.
+PLAN_AHEAD = timedelta(days=3)
 # "Оплата зг. рахунку-фактури № АЛ-1042 від 12.12.2026": the number after a word for invoice.
 _INVOICE_IN_COMMENT = re.compile(
     r"(?:рах(?:унок|унку|унком|\.)?|інвойс\w*|invoice|inv\.?|с/ф)[^\d]{0,24}?"
@@ -96,17 +100,13 @@ def missing_for_invoice(company: Company, deal: Deal) -> tuple[str, ...]:
 
 
 def planned_income(finance: Finance, deal: Deal, part: int, today: date) -> PlannedIncome | None:
-    """The income to plan for an invoiced deal, or None when nothing is owed on it.
-
-    Finmap counts an operation dated today or earlier as money received, so a plan is always
-    dated in the future, even for an overdue invoice.
-    """
+    """The income to plan for an invoiced deal, or None when nothing is owed on it."""
     if deal.stage != finance.stages.invoiced or deal.due_on is None or not deal.outstanding:
         return None
     return PlannedIncome(
         external_id=plan_id(deal.id, part),
         amount=deal.outstanding,
-        on=max(deal.due_on, today + timedelta(days=1)),
+        on=max(deal.due_on, today + PLAN_AHEAD),
         category=finance.categories.get(deal.service, finance.default_category),
         comment=f"Рахунок {deal.invoice} до {deal.due_on:%d.%m.%Y}, {deal.company}: {deal.title}",
     )
