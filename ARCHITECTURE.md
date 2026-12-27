@@ -73,7 +73,7 @@ closes its ticket.
 | Before a planned income is changed or deleted, Finmap is asked whether it is still only planned | The accountant may have confirmed it a minute ago, and a manager edits the deal before the webhook arrives. Without the question the edit would delete money that was received; with it, the money is counted. Finmap has no conditional delete, and its list is a few seconds late, so a gap of that length remains |
 | Finmap is asked every five minutes although it has webhooks | A webhook needs an address that is open to the internet, and one that gets lost is not repeated. A few seconds or a few minutes make no difference to an invoice; the next morning would |
 | A planned income is always dated at least three days ahead | Finmap counts income dated today as received, and does not say what becomes of a plan when its day comes. If it took one for money, an unpaid invoice would look paid. So the day never comes, also when the program misses a morning. The day an invoice is really due is in the comment |
-| "Not in Finmap's list" does not mean "deleted" | The list shows a change up to three seconds late, which the documentation does not say and the first run on a real account did. Looking at the moment of the webhook would have found nothing, and the payment would have waited for the morning. So the program looks fifteen seconds after a webhook, and when it misses something that it has just written itself, the queue tries again a minute later |
+| "Not in Finmap's list" does not mean "deleted" | The list shows a change a few seconds late, up to 4.3 when it was measured. The documentation does not say so, and the first run on a real account did. Looking at the moment of the webhook would have found nothing, and the payment would have waited for the morning. So the program looks fifteen seconds after a webhook, and when it misses something that it has just written itself, the queue tries again a minute later |
 | The PBX hands calls over as files | A PBX that posts to a web service loses the calls that end while it is down |
 | Access in NetHunt and Finmap is a task for a person | Neither has an API for users. The task stays in the plan until somebody confirms it, so it cannot be forgotten quietly |
 | `people apply` closes at most two people at a time | A damaged or half-saved `people.yaml` would otherwise lock the whole company out. More needs `--max-closures` |
@@ -84,7 +84,7 @@ closes its ticket.
 | Only a person makes somebody a technician in GLPI | GLPI does not let the integration's account hand out such rights, and that is worth keeping: its password alone makes nobody an administrator. The plan says who should have them, and GLPI itself shows when they do |
 | The model may only name a topic from the list | Whatever a request says, the worst it can cause is a wrong topic. A technician corrects it in GLPI, and the weekly report counts such corrections |
 | The model runs on the company's own machine | Requests name people, clients and now and then a password. Email addresses and long numbers are masked before the model reads them even so |
-| The program keeps the model loaded, and so its share of the graphics card's memory | Ollama unloads a model after five quiet minutes. One that is not loaded took 72 seconds to answer when it was measured, a person's request waits 30, and Ollama stops loading once nobody waits for it. It would never have answered anybody, and only the log would have said so |
+| The program keeps the model loaded, and so its share of the graphics card's memory | Ollama unloads a model after five quiet minutes. Loading it again took 7 seconds on one day and 72 on another, a person's request waits 30, and Ollama stops loading once nobody waits for it. On the slower day no request would have got its topic from the model, and only the log would have said so |
 | One file says what a computer has to be like | The setup scripts and the morning check both read `workstations.yaml`, so they cannot disagree |
 | The setup scripts check first and change only when told to | They are run on a computer somebody may already work on. The second run changes nothing |
 | SQLite | One server, a few hundred events a day, one file to back up. Development and production run the same thing |
@@ -116,15 +116,16 @@ recordings stay on the internal network; a reverse proxy in front should forward
 NetHunt and Finmap were built against stand-ins, written from the documentation of both. On
 27 December 2026 `make live` ran the same contract tests on real accounts, trials of both services,
 and took one invoice from NetHunt to Finmap and back. Most of it held. What did not is in the
-stand-ins now, so the tests here fail without the corrections:
+stand-ins now, so the tests here fail without the corrections, and with them the second run on the
+real accounts passed:
 
 | Assumed | What the real service does |
 |---|---|
-| Finmap lists an operation as soon as it exists | It takes up to three seconds, for a changed one too. This was the one check that failed, and it would have cost payments |
+| Finmap lists an operation as soon as it exists | It takes a few seconds, for a changed or deleted one too. This was the one check that failed, and it would have cost payments |
 | NetHunt says in the body of a refusal how long to wait | It says so in the `Retry-After` header. The trial allows 30 requests a minute |
 | NetHunt refuses an option that is not in the list, and a manager who is not a user | It accepts and keeps both. `crm audit` names such records |
 | A link to another folder holds one record | It always holds several |
-| Only an edit makes a record look changed | A comment does too, so a commented deal is read once more |
+| Only an edit makes a record look changed | A comment and a call do too, so a deal is read once more after either |
 
 Three things are still open:
 

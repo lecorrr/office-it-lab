@@ -1,11 +1,21 @@
 # Changelog
 
+## 1.0.0 (2026-12-27)
+
+- NetHunt and Finmap: with the corrections of 0.5.0 all 24 checks of `make live` pass on the real
+  accounts.
+- Make: the website form has run in Make itself, in front of the real NetHunt. Two leads that NetHunt
+  refused at first were kept, and delivered a quarter of an hour later.
+- `make live-form` reads what the form answers, and not only the status: Make's own `200 Accepted`
+  passed for a success. It also says at once which of the two keys is wrong.
+- `make eval` without a model says how to name one.
+
 ## 0.5.0 (2026-12-27)
 
 What the first run on real NetHunt and Finmap accounts has taught:
 
-- Payments: Finmap lists a payment up to three seconds after its webhook. The program looked at once,
-  found nothing and would have counted it the next morning only. It now looks fifteen seconds later.
+- Payments: Finmap lists a payment a few seconds after its webhook. The program looked at once, found
+  nothing and would have counted it the next morning only. It now looks fifteen seconds later.
 - Payments: Finmap is asked every five minutes as well, so it works without webhooks, which need an
   address that is open to the internet. `OFFICEIT_FINMAP_POLL_MIN` changes how often.
 - Payments: with many open invoices the morning check could give up, as Finmap refuses the eleventh
@@ -14,7 +24,7 @@ What the first run on real NetHunt and Finmap accounts has taught:
   of a plan when its day comes. The morning check also notices payments that were deleted or moved to
   another day.
 - Help desk: the program keeps the model loaded. Ollama unloads it after five quiet minutes, and
-  loading it took longer than a request waits, so most requests would have been sorted by words.
+  loading it can take longer than a request waits, which was then sorted by its words.
 - The stand-ins do all of this the way the real services do.
 - Upgrading: `make env`, then `make up`.
 

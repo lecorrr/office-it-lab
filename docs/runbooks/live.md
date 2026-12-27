@@ -38,7 +38,7 @@ make live
 It creates the three folders with their fields and the categories of income, and then two companies,
 a contact, two deals and some incomes for «Перевірка інтеграції». On these it checks everything
 that the integration relies on, takes one invoice from NetHunt to Finmap and back, and deletes them
-again. It takes four or five minutes, because NetHunt's trial allows 30 requests a minute: "trying
+again. It takes about three minutes, because NetHunt's trial allows 30 requests a minute: "trying
 again in 47 s" is no error. Run it as often as needed: what is there already is not created twice.
 
 At the end it prints what the documentation does not say and the services do. `out/live.log` has
