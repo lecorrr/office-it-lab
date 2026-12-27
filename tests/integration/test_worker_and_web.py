@@ -26,7 +26,7 @@ def test_calls_wait_out_a_crm_that_is_down(lab: Lab) -> None:
     lab.work()
     assert not lab.world.nethunt.call_logs
     lab.world.nethunt.token = good_key
-    lab.work()
+    lab.office.worker.run_due()
     assert not lab.world.nethunt.call_logs, "it is not time to try again yet"
     lab.clock.forward(minutes=2)
     lab.work()

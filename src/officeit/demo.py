@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pydantic import SecretStr
 
+from officeit.adapters.finmap import LIST_DELAY
 from officeit.adapters.http import Pace
 from officeit.core.calls import Call, Direction
 from officeit.core.company import Company
@@ -49,6 +50,9 @@ class _Day:
         hour, minute = map(int, clock.split(":"))
         self.time = self.time.replace(hour=hour, minute=minute)
         self._say(f"\n{clock}  {title}")
+
+    def go_on(self, passed: timedelta) -> None:
+        self.time += passed
 
     def say(self, *lines: str) -> None:
         for line in lines:
@@ -195,6 +199,7 @@ def _hear(office: Office) -> None:
 def _payments(office: Office, world: World, day: _Day) -> None:
     day.at("11:40", "Банк передав у Finmap оплату: «Оплата зг. рах. № АЛ-1042, без ПДВ»")
     world.finmap.receive(94500, "Оплата зг. рах. № АЛ-1042, без ПДВ")
+    day.go_on(LIST_DELAY)
     office.worker.run_due()
     crm = office.company.crm
     title = crm.field("deals", "title")
@@ -206,6 +211,7 @@ def _payments(office: Office, world: World, day: _Day) -> None:
 
     day.at("14:20", "Ще одна оплата, з призначенням «За послуги»")
     world.finmap.receive(47000, "За послуги")
+    day.go_on(LIST_DELAY)
     office.worker.run_due()
     day.say(f"Програма не вгадує, а питає: {world.messages[-1]}")
 

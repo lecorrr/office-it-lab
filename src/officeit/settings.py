@@ -31,6 +31,7 @@ class Settings(BaseSettings):
 
     finmap_api_key: SecretStr = _NOT_SET
     finmap_url: str = finmap.BASE_URL
+    finmap_poll_min: int = Field(default=5, ge=0)  # 0: only its webhook and the daily check
 
     google_key_file: Path | None = None
     google_admin: str = ""

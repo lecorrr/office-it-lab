@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from officeit.adapters.finmap import Finmap
+from officeit.adapters.finmap import LIST_DELAY, Finmap
 from officeit.adapters.nethunt import NetHunt
 from officeit.adapters.telegram import Notifier
 from officeit.core.company import Company
@@ -21,14 +21,15 @@ from officeit.core.deals import (
     read_deal,
 )
 from officeit.core.records import FieldValue, text
-from officeit.errors import ConflictError, NotFoundError
+from officeit.errors import NotFoundError, UnavailableError
 from officeit.services.crm import CrmService
 from officeit.store import AppliedPayment, Plan, Store
 
 log = logging.getLogger(__name__)
 
 PAYMENT_JOB = "payment"
-# How far back the daily check looks for payments whose webhook never arrived.
+# How far back to look for payments whose webhook never arrived: every few minutes, and once a day.
+_RECENT_DAYS = 3
 _RECONCILE_DAYS = 45
 # How far back to look for a plan that is no longer planned.
 _SEARCH_DAYS = 365
@@ -76,8 +77,12 @@ class MoneyService:
             return
         self._plan(self._deal(record_id))
 
+    def operation_changed(self, operation_id: str, now: datetime) -> None:
+        """Finmap says that an income was created, edited or deleted. Look once its list knows."""
+        self._store.jobs.add_again(PAYMENT_JOB, operation_id, {}, now + LIST_DELAY)
+
     def payment_changed(self, operation_id: str) -> None:
-        """An operation was created, edited or deleted in Finmap. Read what it is now."""
+        """Read what the operation is now, and count it accordingly."""
         payment = self._finmap.received(operation_id)
         if payment is None:
             self._forget(operation_id)
@@ -101,19 +106,30 @@ class MoneyService:
             self._settle(previous)
         return self._deal(deal_id)
 
+    def look_for_payments(self, today: date) -> int:
+        """Count what was received lately, webhook or not. Returns how many had to be corrected."""
+        return self._catch_up(today - timedelta(days=_RECENT_DAYS))
+
     def reconcile(self, today: date) -> int:
-        """Catch up on webhooks that never came. Returns the payments that had to be corrected."""
-        since = today - timedelta(days=_RECONCILE_DAYS)
-        corrected = 0
-        for payment in self._finmap.received_since(since):
-            known = self._store.money.payment(payment.id)
-            if known is None or known.deal_id is None or known.payment.amount != payment.amount:
-                corrected += self._apply(payment) or known is None
+        """The same for every payment that can still matter, and then the plan of every deal."""
+        corrected = self._catch_up(today - timedelta(days=_RECONCILE_DAYS))
         for record in self._store.crm.all("deals"):
             deal = self._deal(record.id)
             if deal.stage == self._finance.stages.invoiced or self._store.money.plan(deal.id):
                 self._plan(deal)
         return corrected
+
+    def _catch_up(self, since: date) -> int:
+        corrected = 0
+        gone = {item.payment.id for item in self._store.money.payments_since(since)}
+        for payment in self._finmap.received_since(since):
+            gone.discard(payment.id)
+            known = self._store.money.payment(payment.id)
+            if known is None or known.deal_id is None or not _is_same(known.payment, payment):
+                corrected += self._apply(payment) or known is None
+        for payment_id in sorted(gone):  # deleted, or dated further back
+            self.payment_changed(payment_id)
+        return corrected + len(gone)
 
     def unmatched(self) -> list[AppliedPayment]:
         return self._store.money.unmatched()
@@ -152,7 +168,10 @@ class MoneyService:
         if self._finmap.plan_income(income, self._finance.account):
             self._store.money.save_plan(deal.id, income)
         elif not self._count_received(income.external_id):
-            raise ConflictError(f"Finmap has {income.external_id}, neither planned nor received")
+            # Most likely the list is late, so the queue tries again before a person hears of it.
+            raise UnavailableError(
+                f"Finmap has {income.external_id}, and lists it neither as planned nor as received"
+            )
 
     def _part(self, deal_id: str) -> int:
         """The plan the deal has in Finmap already, or the next one that was never used."""
@@ -272,6 +291,10 @@ class MoneyService:
         self._store.access.add_task(key, title, self._now())
         if self._store.notices.first_time(key, self._now()):
             self._notifier.send(title)
+
+
+def _is_same(known: Payment, found: Payment) -> bool:
+    return (known.amount, known.on) == (found.amount, found.on)
 
 
 def _review_key(payment_id: str) -> str:

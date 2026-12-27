@@ -70,6 +70,9 @@ class Lab:
     _calls: int = field(default=0)
 
     def work(self) -> None:
+        """What the worker does within half a minute. Finmap's payments wait for its list."""
+        self.office.worker.run_due()
+        self.clock.forward(seconds=30)
         self.office.worker.run_due()
 
     def finish_call(

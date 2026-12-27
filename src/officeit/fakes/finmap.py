@@ -3,8 +3,8 @@
 import hmac
 import secrets
 from collections.abc import Callable
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -33,6 +33,11 @@ class FakeFinmap:
     operations: dict[str, _Operation] = field(default_factory=dict)
     # The next requests are refused with 429, as over the real limit of 10 in 5 seconds.
     throttle: int = 0
+    # The next income is created, and its answer is lost.
+    lose_next_answer: bool = False
+    # The list shows what was there this long ago. The real one was up to three seconds late.
+    list_delay: timedelta = timedelta(seconds=3)
+    _past: list[tuple[datetime, dict[str, _Operation]]] = field(default_factory=list)
 
     def set_up(self, account: str, categories: tuple[str, ...]) -> None:
         self.accounts[account] = secrets.token_hex(12)
@@ -44,7 +49,7 @@ class FakeFinmap:
             secrets.token_hex(12), amount, self._now_ms(), comment, secrets.token_hex(8), True
         )
         self.operations[operation.id] = operation
-        self._fire("operation_create", operation)
+        self._tell("operation_create", operation)
         return operation.id
 
     def confirm(self, external_id: str, amount: float | None = None) -> str:
@@ -53,15 +58,15 @@ class FakeFinmap:
         operation.approved = True
         operation.date = self._now_ms()
         operation.amount = operation.amount if amount is None else amount
-        self._fire("operation_update", operation)
+        self._tell("operation_update", operation)
         return operation.id
 
     def change(self, operation_id: str, amount: float) -> None:
         self.operations[operation_id].amount = amount
-        self._fire("operation_update", self.operations[operation_id])
+        self._tell("operation_update", self.operations[operation_id])
 
     def remove(self, operation_id: str) -> None:
-        self._fire("operation_delete", self.operations.pop(operation_id))
+        self._tell("operation_delete", self.operations.pop(operation_id))
 
     def planned(self) -> dict[str, _Operation]:
         """What is still expected, by external id."""
@@ -111,7 +116,10 @@ class FakeFinmap:
         operation = _Operation(secrets.token_hex(12), 0, 0, "", external_id, False)
         self._fill(operation, body)
         self.operations[operation.id] = operation
-        self._fire("operation_create", operation)
+        self._tell("operation_create", operation)
+        if self.lose_next_answer:
+            self.lose_next_answer = False
+            raise HTTPException(502, "Bad Gateway")
         return {"status": "Stored", "statusCode": "2"}
 
     def _update(self, request: Request, key: str, body: JsonBody) -> dict[str, str]:
@@ -119,7 +127,7 @@ class FakeFinmap:
         self._check_ids(body)
         operation = self._by_external_id(key)
         self._fill(operation, body)
-        self._fire("operation_update", operation)
+        self._tell("operation_update", operation)
         return {"status": "Stored", "statusCode": "2"}
 
     def _delete(self, request: Request, key: str) -> dict[str, str]:
@@ -129,11 +137,17 @@ class FakeFinmap:
 
     def _list(self, request: Request, body: JsonBody) -> dict[str, Any]:
         self._admit(request)
-        found = [item for item in self.operations.values() if self._passes(item, body)]
+        found = [item for item in self._listed().values() if self._passes(item, body)]
         found.sort(key=lambda item: item.date, reverse=True)
         offset, limit = int(body.get("offset", 0)), int(body.get("limit", 100))
         page = found[offset : offset + limit]
         return {"list": [self._shown(item) for item in page], "total": len(found)}
+
+    def _listed(self) -> dict[str, _Operation]:
+        if not self.list_delay:
+            return self.operations
+        shown = self.now() - self.list_delay
+        return next((state for moment, state in reversed(self._past) if moment <= shown), {})
 
     def _passes(self, item: _Operation, filters: dict[str, Any]) -> bool:
         if "income" not in filters.get("types", ["income"]):
@@ -184,7 +198,10 @@ class FakeFinmap:
             self.throttle -= 1
             raise HTTPException(429, "Too Many Requests", headers={"Retry-After": "1"})
 
-    def _fire(self, event: str, item: _Operation) -> None:
+    def _tell(self, event: str, item: _Operation) -> None:
+        """The webhook goes out at once, and the list follows."""
+        state = {key: replace(operation) for key, operation in self.operations.items()}
+        self._past.append((self.now(), state))
         content = {
             "id": secrets.token_hex(12),
             "operationId": item.id,

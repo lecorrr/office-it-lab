@@ -5,9 +5,9 @@ over it is refused with 429 and Retry-After.
 """
 
 import itertools
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import suppress
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -17,9 +17,12 @@ import httpx
 from officeit.adapters.http import BRISK, TIMEOUT, Api, Pace
 from officeit.core.deals import Payment, PlannedIncome
 from officeit.core.records import CENT
-from officeit.errors import ConfigError, ConflictError, NotFoundError
+from officeit.errors import ConfigError, ConflictError, NotFoundError, UnavailableError
 
 BASE_URL = "https://api.finmap.online"
+# The list shows what was created, changed or deleted a few seconds late. Three were seen.
+LIST_DELAY = timedelta(seconds=15)
+
 _PAGE = 100
 _INCOME = "/v2.2/operations/income"
 
@@ -30,10 +33,12 @@ def finmap_api(api_key: str, base_url: str, pace: Pace = BRISK) -> Api:
 
 
 class Finmap:
-    def __init__(self, api: Api, zone: ZoneInfo) -> None:
+    def __init__(self, api: Api, zone: ZoneInfo, now: Callable[[], datetime]) -> None:
         self._api = api
         self._zone = zone
+        self._now = now
         self._ids: dict[tuple[str, str], str] = {}
+        self._written: dict[str, datetime] = {}  # by external id, while the list may not show it
 
     # What a company has to have there first. Accounts can be listed, but only a person makes them.
 
@@ -68,6 +73,8 @@ class Finmap:
                 return False
             path = f"{_INCOME}/byExternalId/{income.external_id}"
             self._api.write("PATCH", path, body, repeatable=True)
+        recent = {key: at for key, at in self._written.items() if self._is_recent(at)}
+        self._written = {**recent, income.external_id: self._now()}
         return True
 
     def drop_income(self, external_id: str) -> bool:
@@ -89,7 +96,14 @@ class Finmap:
 
     def _is_planned(self, external_id: str) -> bool:
         planned = self._incomes({"approved": False})
-        return any(item.get("externalId") == external_id for item in planned)
+        if any(item.get("externalId") == external_id for item in planned):
+            return True
+        if external_id in self._written and self._is_recent(self._written[external_id]):
+            raise UnavailableError(f"Finmap has {external_id} and does not list it yet")
+        return False
+
+    def _is_recent(self, moment: datetime) -> bool:
+        return self._now() - moment < LIST_DELAY
 
     def _incomes(self, filters: dict[str, Any]) -> Iterator[dict[str, Any]]:
         """Income operations, page after page."""

@@ -125,7 +125,7 @@ class Office:
         self.now = now
         self._pace = pace
         self._apis: list[Api] = []
-        self._crm_asked_at: datetime | None = None
+        self._asked_at: dict[str, datetime] = {}
         self._desk_synced_at: datetime | None = None
         self._desk_down_since: datetime | None = None
         self._model_is_loaded: bool | None = None
@@ -175,7 +175,7 @@ class Office:
 
     @cached_property
     def finmap(self) -> Finmap:
-        return Finmap(self._finmap_api, self.zone)
+        return Finmap(self._finmap_api, self.zone, self.now)
 
     @cached_property
     def _finmap_api(self) -> Api:
@@ -379,6 +379,7 @@ class Office:
         self.reload_company()
         self.calls.collect(self.spool, self.now())
         self._watch_crm()
+        self._watch_finmap()
         self.worker.run_due()
         self.calls.alert_overdue(self.now())
         self.worker.run_daily()
@@ -393,16 +394,28 @@ class Office:
         return self.desk.listen(LISTEN_S)
 
     def _watch_crm(self) -> None:
-        now, last = self.now(), self._crm_asked_at
-        every = timedelta(minutes=self.settings.nethunt_poll_min)
-        if not every or (last is not None and now - last < every):
+        if not self._is_time_to_ask("NetHunt", self.settings.nethunt_poll_min):
             return
-        self._crm_asked_at = now
         try:
-            self.crm.look_for_changes(now)
+            self.crm.look_for_changes(self.now())
         except (RemoteError, BudgetError) as error:
             # The next look starts from the same place, and the daily copy catches the rest.
             log.warning("NetHunt was not asked what changed: %s", error)
+
+    def _watch_finmap(self) -> None:
+        if not self._is_time_to_ask("Finmap", self.settings.finmap_poll_min):
+            return
+        try:
+            self.money.look_for_payments(self.today)
+        except (RemoteError, BudgetError) as error:
+            log.warning("Finmap was not asked about payments: %s", error)
+
+    def _is_time_to_ask(self, system: str, every_min: int) -> bool:
+        now, last = self.now(), self._asked_at.get(system)
+        if not every_min or (last is not None and now - last < timedelta(minutes=every_min)):
+            return False
+        self._asked_at[system] = now
+        return True
 
     def _sync_desk(self) -> None:
         now = self.now()

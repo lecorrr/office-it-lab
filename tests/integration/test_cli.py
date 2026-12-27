@@ -91,6 +91,7 @@ def test_the_phone_commands(run: Run, lab: Lab) -> None:
 
 def test_the_money_commands(run: Run, lab: Lab) -> None:
     payment = lab.world.finmap.receive(47000, "За послуги")
+    lab.clock.forward(minutes=1)
     assert "Виправлено: 1" in run("money", "reconcile").output
     assert payment in run("money", "review").output
     done = run("money", "assign", payment, lab.record_id("deals", "Підбір п'яти фургонів"))

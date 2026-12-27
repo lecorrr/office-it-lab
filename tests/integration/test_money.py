@@ -1,11 +1,11 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
 from officeit.core.deals import plan_id
-from officeit.errors import ConflictError, NotFoundError
+from officeit.errors import NotFoundError, UnavailableError
 from officeit.fakes.hooks import silent
 from tests.integration.conftest import Lab
 
@@ -55,6 +55,7 @@ def _webhooks_lost(lab: Lab) -> Iterator[None]:
     hook, lab.world.finmap.hook = lab.world.finmap.hook, silent
     yield
     lab.world.finmap.hook = hook
+    lab.clock.forward(minutes=1)
 
 
 def test_every_invoice_is_expected_and_an_overdue_one_stays_in_the_future(lab: Lab) -> None:
@@ -298,8 +299,9 @@ def test_an_income_nobody_can_explain_is_left_alone(lab: Lab) -> None:
     """Our id is taken in Finmap by money from long ago, and the database does not know it."""
     operation = lab.world.finmap.operations[_confirm(lab, SEDANS)]
     operation.date -= 3 * 365 * 24 * 3600 * 1000
+    lab.world.finmap.list_delay = timedelta(0)
     lab.office.store.money._db.run("DELETE FROM plans")
-    with pytest.raises(ConflictError, match="neither planned nor received"):
+    with pytest.raises(UnavailableError, match="neither as planned nor as received"):
         lab.office.money.deal_changed(lab.record_id("deals", SEDANS))
     assert operation.amount == 186000
 
@@ -314,12 +316,104 @@ def test_a_lost_webhook_is_made_up_for_by_the_daily_check(lab: Lab) -> None:
     assert lab.office.money.reconcile(lab.office.today) == 0
 
 
+def test_a_payment_arrives_without_any_webhook(lab: Lab) -> None:
+    lab.office.work_once()
+    with _webhooks_lost(lab):
+        payment_id = lab.world.finmap.receive(94500, "Рахунок АЛ-1042")
+    lab.office.work_once()
+    assert lab.deal(TRUCK)["stage"] == "Рахунок виставлено", "one minute later"
+    lab.clock.forward(minutes=4)
+    lab.office.work_once()
+    assert lab.deal(TRUCK)["stage"] == "Оплачено"
+    with _webhooks_lost(lab):
+        lab.world.finmap.operations[payment_id].amount = 90000  # the accountant corrects it
+        lab.world.finmap.operations[payment_id].date -= 24 * 3600 * 1000
+        lab.world.finmap.receive(1, "Кава")
+    lab.clock.forward(minutes=5)
+    lab.office.work_once()
+    assert (lab.deal(TRUCK)["paid"], lab.deal(TRUCK)["paid_on"]) == (90000, "2026-12-20")
+
+
+def test_a_finmap_that_is_down_does_not_stop_the_rest(
+    lab: Lab, caplog: pytest.LogCaptureFixture
+) -> None:
+    lab.world.finmap.api_key = "another"
+    lab.finish_call("+380670001101", talked_s=60, extension="202")
+    lab.office.work_once()
+    assert "Finmap was not asked about payments: Finmap: POST" in caplog.text
+    assert len(lab.world.nethunt.call_logs) == 1
+
+
+def test_finmap_may_be_left_to_its_webhook(lab: Lab, caplog: pytest.LogCaptureFixture) -> None:
+    lab.world.finmap.api_key = "another"
+    lab.office.settings.finmap_poll_min = 0
+    lab.office.work_once()
+    assert "Finmap was not asked" not in caplog.text
+
+
+def test_the_daily_check_notices_what_was_deleted_or_moved(lab: Lab) -> None:
+    finmap = lab.world.finmap
+    deleted = finmap.receive(94500, "Рахунок АЛ-1042")
+    moved = finmap.receive(186000, "Рахунок АЛ-1041")
+    lab.work()
+    with _webhooks_lost(lab):
+        finmap.operations[moved].date -= 60 * 24 * 3600 * 1000  # the accountant corrects the day
+        finmap.remove(deleted)
+    assert lab.office.money.reconcile(lab.office.today) == 2
+    assert lab.deal(TRUCK)["paid"] == 0
+    assert lab.deal(SEDANS)["paid"] == 186000, "it is older now, and still there"
+    assert lab.office.money.reconcile(lab.office.today) == 0
+
+
 def test_a_long_list_of_payments_is_read_to_the_end(lab: Lab) -> None:
     with _webhooks_lost(lab):
         for number in range(150):
             lab.world.finmap.receive(10 + number, f"Різне {number}")
     lab.office.money.reconcile(lab.office.today)
     assert len(lab.office.money.unmatched()) == 150
+
+
+def test_finmap_reports_a_payment_before_it_lists_it(lab: Lab) -> None:
+    lab.world.finmap.receive(94500, "Рахунок АЛ-1042")
+    lab.office.worker.run_due()
+    assert lab.office.store.jobs.waiting() == 1, "nothing can be found yet"
+    lab.clock.forward(seconds=15)
+    lab.office.worker.run_due()
+    assert lab.deal(TRUCK)["stage"] == "Оплачено"
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"), [({"amount": 23000}, 23000), ({"stage": "Скасовано"}, None)]
+)
+def test_a_deal_that_changes_right_after_its_income_was_planned(
+    lab: Lab, change: dict[str, object], expected: float | None
+) -> None:
+    """Finmap has the income and does not list it yet, as if it had been deleted by hand."""
+    title = "Розмитнення електромобіля"
+    lab.edit_deal(
+        title, stage="Рахунок виставлено", amount=22000, invoice="АЛ-1050", due_on="2026-12-28"
+    )
+    lab.office.worker.run_due()
+    lab.edit_deal(title, **change)
+    lab.office.worker.run_due()
+    lab.clock.forward(minutes=1)
+    lab.work()
+    assert _planned(lab).get(title, (None, ""))[0] == expected
+    assert lab.world.messages == []
+
+
+def test_a_plan_whose_answer_was_lost_is_found_again(lab: Lab) -> None:
+    """The repeated request ends in "there is one already", which the list does not confirm yet."""
+    title = "Розмитнення електромобіля"
+    lab.world.finmap.lose_next_answer = True
+    lab.edit_deal(
+        title, stage="Рахунок виставлено", amount=22000, invoice="АЛ-1050", due_on="2026-12-28"
+    )
+    lab.office.worker.run_due()
+    lab.clock.forward(minutes=1)
+    lab.work()
+    assert _planned(lab)[title] == (22000, "28.12")
+    assert lab.world.messages == []
 
 
 def test_finmap_asking_to_slow_down_is_obeyed(lab: Lab) -> None:

@@ -11,7 +11,6 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from officeit.adapters.providers import PROVIDERS, read_call
 from officeit.errors import RejectedError
-from officeit.services.money import PAYMENT_JOB
 from officeit.services.status import describe
 from officeit.wiring import Office
 
@@ -92,7 +91,7 @@ def finmap_hook(body: SmallJson, office: CurrentOffice) -> None:
     """Finmap does not sign its webhooks, so the operation is read again from its API."""
     event = _parse(FinmapEvent, body)
     if event.content.type == "income":
-        office.store.jobs.add_again(PAYMENT_JOB, event.content.operationId, {}, office.now())
+        office.money.operation_changed(event.content.operationId, office.now())
 
 
 @token_routes.post("/hooks/telephony/{provider}/{token}", status_code=202)

@@ -79,6 +79,12 @@ class MoneyStore:
         )
         return [_payment(row) for row in rows]
 
+    def payments_since(self, first_day: date) -> list[AppliedPayment]:
+        rows = self._db.rows(
+            "SELECT * FROM payments WHERE paid_on >= :first_day", first_day=first_day.isoformat()
+        )
+        return [_payment(row) for row in rows]
+
     def paid(self, deal_id: str) -> Decimal:
         return sum((item.payment.amount for item in self.payments_of(deal_id)), ZERO)
 
