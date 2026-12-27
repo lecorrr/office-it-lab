@@ -110,13 +110,13 @@ http://127.0.0.1:8833; it builds the NetHunt node first, which takes Node 22.18 
 | Part | Checked against |
 |---|---|
 | Telephony | A real Asterisk 20 with the shipped configuration. A small SIP phone in the tests places the calls, presses keys and recognises which announcement it hears: over 30 scenarios, from a manager who does not pick up to a stolen password calling a premium number |
-| Help desk | A real GLPI 12: in the pipeline an employee asks the bot, a technician answers in GLPI and the employee confirms. The same contract tests run on GLPI and on its stand-in. Telegram is a stand-in |
+| Help desk | A real GLPI 12: in the pipeline an employee asks the bot, a technician answers in GLPI and the employee confirms. The same contract tests run on GLPI and on its stand-in. Telegram is a stand-in there. On 23 December 2026 one request went through the real one, from a phone: a number, a text, a photo, the solution and the button that confirms it |
 | Computers | The scripts set up the pipeline's own machines, an Ubuntu 24.04 with every program and a Windows Server 2025. What a server may lack, a TPM for BitLocker and winget, is checked on an invented Windows only |
 | n8n node and workflows | A real n8n 2.50 with the node installed as a community package |
-| The form in Make | A small runner written from Make's documentation, with the stand-in for NetHunt. **Not imported into Make yet** |
-| Topics of requests | `make eval` counts how many of 76 requests get the right one. Words alone manage 29 (38%, 95% interval 28 to 49%). **The model is not measured yet**. The requests are invented, and were written before any model saw them |
-| NetHunt, Finmap, Google | Stand-ins written from the published API documentation, over real HTTP. They lose answers, throttle and forget webhooks on purpose |
-| The assumptions behind the stand-ins | `make live` sets up a real NetHunt and a real Finmap and runs the same contract tests there, with one invoice from beginning to end. **Not run yet**: it needs accounts with both. [ARCHITECTURE.md](ARCHITECTURE.md#what-is-assumed) lists what it will settle, and [the checklist](docs/runbooks/live.md) says how |
+| The form in Make | A small runner written from Make's documentation, with the stand-in for NetHunt. Make itself has imported the file as it is, and **not run it yet** |
+| Topics of requests | `make eval` counts how many of 76 requests get the right one. Gemma 4 12B in 4 bits manages 71 (93%, 95% interval 86 to 97%) on an RTX 4060 Ti, half a second each, and words alone 29 (38%, 28 to 49%). Three of its five mistakes take a broken battery, keyboard or monitor for a request for a new one. Four requests give it orders, and it followed none. The requests are invented, and they and the prompt were written before any model saw them |
+| NetHunt and Finmap | Stand-ins on every run, which lose answers, throttle and forget webhooks on purpose. On 27 December 2026 the same contract tests ran on real accounts of both, with one invoice from beginning to end: 20 of 21 passed. The one that failed showed that Finmap lists a payment seconds after it reports it, so the program would have missed payments. [What else the real services taught](ARCHITECTURE.md#what-was-assumed) |
+| Google Workspace | A stand-in only, written from the published API documentation |
 | The whole stack | CI builds the images, starts them and calls the office |
 
 `make check` runs formatting, lint, import rules, strict types, the tests and a coverage floor.
@@ -135,11 +135,6 @@ http://127.0.0.1:8833; it builds the NetHunt node first, which takes Node 22.18 
 | `docs/uk/` | For the staff, in Ukrainian: [phones](docs/uk/telephony.md), [first day](docs/uk/first-day.md), [asking for help](docs/uk/support.md), [NetHunt setup](docs/uk/nethunt.md) |
 
 [ARCHITECTURE.md](ARCHITECTURE.md) explains the decisions, the threat model and how to extend it.
-
-## What is left
-
-[The first run on real accounts](docs/runbooks/live.md): NetHunt, Finmap, Telegram and Make have
-only been played by stand-ins so far.
 
 MIT licence. The announcements are spoken by RHVoice's Ukrainian voice Marianna (CC BY-ND 4.0).
 Every person, client and phone number here is invented.

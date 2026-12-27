@@ -1,9 +1,9 @@
 # The first run on real accounts
 
 Everything here was built against stand-ins, written from the documentation of the services they
-stand for. This page takes the project to real accounts and settles
-[what is assumed](../../ARCHITECTURE.md#what-is-assumed). The trials are short, NetHunt's 14 days and
-Finmap's 7, so begin when there is time to finish.
+stand for. This page takes the project to real accounts. What that has shown so far is in
+[ARCHITECTURE.md](../../ARCHITECTURE.md#what-was-assumed). The trials are short, NetHunt's 14 days
+and Finmap's 7, so begin when there is time to finish.
 
 Use accounts made for this, not your own: NetHunt signs in with Google and asks for access to the
 mailbox.
@@ -36,9 +36,9 @@ make live
 ```
 
 It creates the three folders with their fields and the categories of income, and then two companies,
-a contact, two deals and three incomes for «Перевірка інтеграції». On these it checks everything
+a contact, two deals and some incomes for «Перевірка інтеграції». On these it checks everything
 that the integration relies on, takes one invoice from NetHunt to Finmap and back, and deletes them
-again. It takes three or four minutes, because NetHunt's trial allows 30 requests a minute: "trying
+again. It takes four or five minutes, because NetHunt's trial allows 30 requests a minute: "trying
 again in 47 s" is no error. Run it as often as needed: what is there already is not created twice.
 
 At the end it prints what the documentation does not say and the services do. `out/live.log` has
@@ -72,8 +72,7 @@ NetHunt for what became of them.
 
 ## 6. Afterwards
 
-- In the README say in place of "not run yet" when it ran, what was checked, and what turned out
-  different.
+- Write into the README when it ran, what was checked, and what turned out different.
 - Delete the token in NetHunt and the key in Finmap, `/revoke` the bot's token, delete the webhook in
   Make, and `rm .env.live`.
 - End the trials before they turn into subscriptions.

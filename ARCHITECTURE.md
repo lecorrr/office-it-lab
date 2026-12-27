@@ -29,17 +29,19 @@ PBX of its own gets the same callbacks and cards.
 
 ## How a payment travels
 
-1. A deal reaches the stage "Рахунок виставлено". The integration plans the income in Finmap under
-   an external id made from the deal, so repeating it changes the plan instead of doubling it.
-2. Finmap reports an operation by webhook. The body is only a hint: the operation is read again
-   from Finmap's API, and only income that Finmap counts as received is taken further.
+1. A deal reaches the stage "Рахунок виставлено". The integration plans the income in Finmap for the
+   day it is due, under an external id made from the deal, so repeating it changes the plan instead
+   of doubling it.
+2. Finmap reports an operation by webhook, and is asked every five minutes in any case. The
+   webhook's body is only a hint: the operation is read again from Finmap's API fifteen seconds
+   later, and only income that Finmap counts as received is taken further.
 3. It is matched by the plan's id, then by the invoice number in the bank's comment, then by the
    client's name together with the exact amount. Anything less certain becomes a task.
 4. The deal gets the total paid, and what is still owed is planned anew. Totals are written, not
    increments, so a webhook delivered twice changes nothing. A total that does not fit, too much
    or too little for a deal marked as paid, becomes a question for a person.
-5. Every morning at 06:30 the last 45 days are read again, because Finmap does not promise to
-   repeat a webhook that was lost.
+5. Every morning at 06:30 the last 45 days are read again, and whatever was received, corrected or
+   deleted without the program noticing is put right. Plans that have come close are moved on.
 
 ## How a request for help travels
 
@@ -68,7 +70,10 @@ closes its ticket.
 | Values follow the fields as the workspace has them, not as `nethunt.yaml` describes them | A field keeps its id when somebody renames it, so an integration that is running goes on working. NetHunt converts nothing: a date has to be midnight in UTC, a company its id, and a field that holds several phones gets a list |
 | `crm apply` creates, and never renames, retypes or deletes | A workspace is full of other people's work. What differs is reported by `crm check`, and a person decides |
 | A write that got no answer is looked up before it is repeated | NetHunt has no idempotency keys. A contact is looked for by its number, and every call log carries a marker such as `[pbx 1797900000.1]`, which a retry looks for on the client's card first |
-| Before a planned income is changed or deleted, Finmap is asked whether it is still only planned | The accountant may have confirmed it a minute ago, and a manager edits the deal before the webhook arrives. Without the question the edit would delete money that was received; with it, the money is counted. Finmap has no conditional delete, so a gap of a few hundred milliseconds remains |
+| Before a planned income is changed or deleted, Finmap is asked whether it is still only planned | The accountant may have confirmed it a minute ago, and a manager edits the deal before the webhook arrives. Without the question the edit would delete money that was received; with it, the money is counted. Finmap has no conditional delete, and its list is a few seconds late, so a gap of that length remains |
+| Finmap is asked every five minutes although it has webhooks | A webhook needs an address that is open to the internet, and one that gets lost is not repeated. A few seconds or a few minutes make no difference to an invoice; the next morning would |
+| A planned income is always dated at least three days ahead | Finmap counts income dated today as received, and does not say what becomes of a plan when its day comes. If it took one for money, an unpaid invoice would look paid. So the day never comes, also when the program misses a morning. The day an invoice is really due is in the comment |
+| "Not in Finmap's list" does not mean "deleted" | The list shows a change up to three seconds late, which the documentation does not say and the first run on a real account did. Looking at the moment of the webhook would have found nothing, and the payment would have waited for the morning. So the program looks fifteen seconds after a webhook, and when it misses something that it has just written itself, the queue tries again a minute later |
 | The PBX hands calls over as files | A PBX that posts to a web service loses the calls that end while it is down |
 | Access in NetHunt and Finmap is a task for a person | Neither has an API for users. The task stays in the plan until somebody confirms it, so it cannot be forgotten quietly |
 | `people apply` closes at most two people at a time | A damaged or half-saved `people.yaml` would otherwise lock the whole company out. More needs `--max-closures` |
@@ -106,31 +111,29 @@ closes its ticket.
 Only `/hooks/*` has to be reachable from outside. The routing question, the summary and the
 recordings stay on the internal network; a reverse proxy in front should forward nothing else.
 
-## What is assumed
+## What was assumed
 
-The documentation of NetHunt and Finmap leaves these open. `make live` settles them against real
-accounts, and a wrong one means a small change in one adapter:
+NetHunt and Finmap were built against stand-ins, written from the documentation of both. On
+27 December 2026 `make live` ran the same contract tests on real accounts, trials of both services,
+and took one invoice from NetHunt to Finmap and back. Most of it held. What did not is in the
+stand-ins now, so the tests here fail without the corrections:
 
-- What was created a moment ago can be found within a minute, by its number and by its name. A
-  repeated attempt comes a minute later and depends on it.
-- None of the names in `nethunt.yaml` is reserved by NetHunt.
-- The field that every record is called by is labelled «Name». The program does not mind another
-  label, but the workflow for n8n and the scenario for Make would.
-- What NetHunt does with a manager who is not a user of the workspace, and with an option that is
-  not in the list. If it refuses them, the call waits in `officeit status` with the reason.
-- Finmap's operation list includes `comment` and `externalId`, an operation dated in the future is
-  not `approved`, and one that is moved to today is.
-- NetHunt's workflow can put the record's id into the body of an API call. This one only a larger
-  plan can settle. If it cannot, changes arrive within five minutes, as they do without workflows.
+| Assumed | What the real service does |
+|---|---|
+| Finmap lists an operation as soon as it exists | It takes up to three seconds, for a changed one too. This was the one check that failed, and it would have cost payments |
+| NetHunt says in the body of a refusal how long to wait | It says so in the `Retry-After` header. The trial allows 30 requests a minute |
+| NetHunt refuses an option that is not in the list, and a manager who is not a user | It accepts and keeps both. `crm audit` names such records |
+| A link to another folder holds one record | It always holds several |
+| Only an edit makes a record look changed | A comment does too, so a commented deal is read once more |
 
-One more takes two days to settle, so `make live` cannot: that a planned income stays planned when
-its day comes. The morning round moves overdue plans to the next day, so this matters only if the
-integration was down on that day. If Finmap confirms such plans by itself, unpaid invoices would
-then look paid, and plans need a date further ahead.
+Three things are still open:
 
-The scenario for Make has only been run by a runner written from Make's documentation.
-[The first run on real accounts](docs/runbooks/live.md) goes through it as well. About computers, two things have not been seen on real hardware yet:
-BitLocker with a TPM, and RustDesk through the company's server between two networks.
+- Whether NetHunt's workflow can put a record's id into the body of an API call. Only a larger plan
+  can settle this. If it cannot, changes arrive within five minutes, as they do without workflows.
+- Webhooks from Finmap, which need an address that is open to the internet. Without them payments
+  arrive within five minutes.
+- BitLocker with a TPM, and RustDesk through the company's server between two networks. Neither has
+  been seen on real hardware yet.
 
 The setup itself has one known limit: a call that a manager transfers to a colleague is recorded
 under whoever answered first.

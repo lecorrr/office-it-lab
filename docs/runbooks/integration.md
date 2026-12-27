@@ -8,7 +8,7 @@ up on, with the reason.
 | `401` or `403` from NetHunt or Finmap | The key was changed or revoked. Put the new one in `.env`, `docker compose up --detach app`, then `officeit retry` |
 | `NetHunt has no folder «...»` | Somebody renamed or closed it. `officeit crm check` says which |
 | `NetHunt has no field «...»` | A field was renamed or deleted in NetHunt. Rename it back, or change its `name` in `nethunt.yaml`. `officeit crm apply` creates one that is gone |
-| `400` from NetHunt with a field name | The field does not take the value: an option is missing, or the manager is not a user of the workspace |
+| `400` from NetHunt with a field name | The field does not take the value, such as words where a number belongs, or it must not be empty. NetHunt does take an option that is not in the list and a manager who is not a user: `officeit crm audit` finds those |
 | `Finmap has no accounts entry «...»` | The account or category was renamed in Finmap. The same in `finance.yaml` |
 | `no answer`, `503` | Their side is down. Nothing to do: it keeps trying for two days |
 
@@ -21,6 +21,9 @@ rarer. If calls alone use them up, the company needs a larger plan.
 
 **A change in NetHunt has not arrived.** The program asks every five minutes. `officeit crm refresh`
 copies everything now.
+
+**A payment has not arrived.** Finmap is asked every five minutes, and only income that it counts as
+received is taken. `officeit money reconcile` reads the last 45 days now.
 
 **A payment is on the wrong deal.** `officeit money review` lists the ones waiting for a decision,
 and `officeit money assign PAYMENT DEAL` moves one, also from a wrong deal to the right one.

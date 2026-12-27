@@ -26,11 +26,13 @@ flowchart LR
    After `make live` the file is there already.
 
 2. In Make create a scenario and import `out/lead-form.json` from the editor's three dots.
-3. Open "Website form", create a webhook, and add an API key to it. The website sends the key in the
-   `x-make-apikey` header, so that knowing the address is not enough to fill the CRM with rubbish.
-4. Open "Find the contact" and create a keychain of the type API key. The key is the word `Bearer`, a
-   space and a token from NetHunt's Settings, API & MCP; it goes into the header, under the name
-   `Authorization`. Choose the same keychain in the other three requests.
+3. Open "Website form", create a webhook, and add an API key of your own to it. The website sends the
+   key in the `x-make-apikey` header, so that knowing the address is not enough to fill the CRM with
+   rubbish.
+4. Open "Find the contact" and add a keychain. The API key is the word `Bearer`, a space and a token
+   from NetHunt's Settings, API & MCP. It goes into the header under the name `Authorization`, and
+   the only service origin it is allowed for is `https://nethunt.com`. Choose the same keychain in the
+   other three requests.
 5. Switch the scenario on, and run `make live-form`, which asks for the webhook's address and key
    and tries it from all sides. Or send a lead yourself:
 
@@ -58,14 +60,16 @@ flowchart LR
 - Make charges for every module that runs. A new client takes six, a known one five.
 
 Make has ready modules for NetHunt as well. The scenario sends plain requests instead, because those
-can be tried here without an account.
+can be tried here without an account. They use version 3 of Make's HTTP app, which the editor calls
+"HTTP (legacy)" since there is a version 4.
 
 ## What was checked, and what was not
 
 `tests/makecom` runs the file against the stand-in for NetHunt and checks the same promises as
 `tests/n8n`, and what happens while NetHunt is down. It does so with a small runner written from
-Make's documentation, which refuses anything it does not know. **The file has not been imported into
-Make itself yet**: that is a step in [the first run on real accounts](../docs/runbooks/live.md).
+Make's documentation, which refuses anything it does not know. Make itself imported the file on
+27 December 2026 as it is. **It has not run there yet**: that is a step in
+[the first run on real accounts](../docs/runbooks/live.md).
 
 `lead-form.blueprint.json` is written by `build_scenario.py`, which takes the names of the fields
 from `company/nethunt.yaml`. Change the script, not the file.

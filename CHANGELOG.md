@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.0 (2026-12-27)
+
+What the first run on real NetHunt and Finmap accounts has taught:
+
+- Payments: Finmap lists a payment up to three seconds after its webhook. The program looked at once,
+  found nothing and would have counted it the next morning only. It now looks fifteen seconds later.
+- Payments: Finmap is asked every five minutes as well, so it works without webhooks, which need an
+  address that is open to the internet. `OFFICEIT_FINMAP_POLL_MIN` changes how often.
+- Payments: with many open invoices the morning check could give up, as Finmap refuses the eleventh
+  request within five seconds. The program now waits those seconds.
+- Payments: a planned income is dated at least three days ahead, since nobody says what Finmap makes
+  of a plan when its day comes. The morning check also notices payments that were deleted or moved to
+  another day.
+- Help desk: the program keeps the model loaded. Ollama unloads it after five quiet minutes, and
+  loading it took longer than a request waits, so most requests would have been sorted by words.
+- The stand-ins do all of this the way the real services do.
+- Upgrading: `make env`, then `make up`.
+
 ## 0.4.1 (2026-12-25)
 
 - NetHunt's trial allows 30 requests a minute, and `make live` gave up when they ran out. The live
