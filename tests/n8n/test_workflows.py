@@ -361,6 +361,7 @@ def test_the_administrator_gets_the_morning_summary(n8n: N8n) -> None:
 
 def test_the_sales_chat_hears_about_a_new_deal_once(n8n: N8n) -> None:
     n8n.world.messages.clear()
+    n8n.world.nethunt.refuse("companies", times=1)  # the deal is read, and its company is not
     fields = {"Name": "Два кросовери", "Компанія": "Моторленд", "Послуга": "Доставка авто"}
     n8n.world.nethunt.add("deals", fields)
     deadline = time.monotonic() + 130  # two rounds of polling, to see that it is not repeated

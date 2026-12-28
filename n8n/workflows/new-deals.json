@@ -50,7 +50,10 @@
           "id": "NetHuntCredent01",
           "name": "NetHunt"
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
     },
     {
       "id": "tell-the-sales-chat",

@@ -18,6 +18,8 @@ NETHUNT = {"netHuntApi": {"id": "NetHuntCredent01", "name": "NetHunt"}}
 LEAD_TOKEN = {"httpHeaderAuth": {"id": "LeadFormToken001", "name": "Токен форми на сайті"}}
 IF_OPTIONS = {"caseSensitive": True, "typeValidation": "strict", "version": 2}
 
+# For a step that does no harm when it is done twice.
+RETRY = {"retryOnFail": True, "maxTries": 3, "waitBetweenTries": 5000}
 # n8n keeps a wait of less than 65 seconds in its memory only, where a restart would end it.
 RETRY_LEAD_AFTER_MIN = [2, 15, 60]
 
@@ -79,8 +81,7 @@ def telegram(name: str, x: int, y: int, text: str) -> dict[str, Any]:
     body = f"={{{{ JSON.stringify({{ chat_id: $env.OFFICEIT_TELEGRAM_CHAT_ID, text: {text} }}) }}}}"
     parameters = {"method": "POST", "url": url, "sendBody": True, "specifyBody": "json",
                   "jsonBody": body, "options": {}}  # fmt: skip
-    retry = {"retryOnFail": True, "maxTries": 3, "waitBetweenTries": 5000}
-    return node(name, "n8n-nodes-base.httpRequest", 4.2, x, y, parameters=parameters, **retry)
+    return node(name, "n8n-nodes-base.httpRequest", 4.2, x, y, parameters=parameters, **RETRY)
 
 
 def respond(name: str, x: int, y: int, code: int, body: str) -> dict[str, Any]:
@@ -178,8 +179,7 @@ def morning_summary() -> dict[str, Any]:
              parameters=every_morning),
         node("Run by hand", "n8n-nodes-base.manualTrigger", 1, 0, 180),
         node("Read the summary", "n8n-nodes-base.httpRequest", 4.2, 220, 0,
-             parameters={"url": url, "options": {}},
-             retryOnFail=True, maxTries=3, waitBetweenTries=5000),
+             parameters={"url": url, "options": {}}, **RETRY),
         node("Is anything wrong", "n8n-nodes-base.if", 2, 440, 0,
              parameters=condition("={{ $json.needsAttention }}")),
         telegram("Tell the administrator", 660, -80, "$json.text"),
@@ -205,7 +205,7 @@ def new_deals() -> dict[str, Any]:
              parameters={"event": "recordCreated", "folderId": folder_id("deals"),
                          "pollTimes": hourly}),
         node("Get the company", "n8n-nodes-nethunt.netHunt", 1, 220, 0, credentials=NETHUNT,
-             parameters={"resource": "record", "operation": "get",
+             **RETRY, parameters={"resource": "record", "operation": "get",
                          "folderId": folder_id("companies"), "recordId": company}),
         telegram("Tell the sales chat", 440, 0, text),
     ]  # fmt: skip
