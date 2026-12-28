@@ -225,6 +225,17 @@ describe('NetHunt node', () => {
 		assert.deepEqual(items[1].json, { id: 'c1' });
 	});
 
+	it('does not wait for ever for an answer', async () => {
+		const { requests } = await execute({
+			parameters: [{ ...record, operation: 'find', fieldName: 'Name', value: 'x', limit: 1 }],
+			answer: folderAnd({ records: [] }),
+		});
+		assert.deepEqual(
+			requests.map(({ timeout }) => timeout),
+			[20_000, 20_000],
+		);
+	});
+
 	it('lists folders and fields to choose from', async () => {
 		const { loadOptions } = new NetHunt().methods;
 		const folders = context({ answer: [{ id: 'f1', name: 'Угоди' }] });

@@ -14,6 +14,9 @@ import type { Field } from './fields';
 
 type Context = IExecuteFunctions | ILoadOptionsFunctions | IPollFunctions;
 
+/** n8n itself would wait for as long as the connection stays open. */
+const TIMEOUT_MS = 20_000;
+
 /** Fields go by the names that people see, and not by their ids. */
 export const BY_NAME = { fieldKeys: 'label' };
 
@@ -30,6 +33,7 @@ export async function netHuntRequest(
 		url: `${baseUrl.replace(/\/+$/, '')}${path}`,
 		qs,
 		json: true,
+		timeout: TIMEOUT_MS,
 		...(body ? { body } : {}),
 	};
 	try {
