@@ -18,6 +18,9 @@ NETHUNT = {"netHuntApi": {"id": "NetHuntCredent01", "name": "NetHunt"}}
 LEAD_TOKEN = {"httpHeaderAuth": {"id": "LeadFormToken001", "name": "Токен форми на сайті"}}
 IF_OPTIONS = {"caseSensitive": True, "typeValidation": "strict", "version": 2}
 
+# n8n keeps a wait of less than 65 seconds in its memory only, where a restart would end it.
+RETRY_LEAD_AFTER_MIN = [2, 15, 60]
+
 CHECK_LEAD = """
 const body = $json.body ?? {};
 const errors = [];
@@ -89,8 +92,14 @@ def lead_form() -> dict[str, Any]:
     contacts = folder_id("contacts")
     phone, title = CRM.field("contacts", "phone"), CRM.field("contacts", "title")
     manager, source = CRM.field("contacts", "manager"), CRM.field("contacts", "source")
-    lead = "$('Check the lead').item.json"
-    comment = f"={{{{ 'Заявка з сайту: ' + ({lead}.message || 'без повідомлення') }}}}"
+    lead = "$('Check the lead').first().json"
+    message = f"({lead}.message || 'без повідомлення')"
+    comment = f"={{{{ 'Заявка з сайту: ' + {message} }}}}"
+    given_up = (
+        f"'Заявка з сайту не потрапила в NetHunt: ' + {lead}.name + ', ' + {lead}.phone + ', '"
+        f" + {message} + '\\n\\nПередзвоніть клієнту та внесіть його вручну.'"
+        f" + ' Останній збій: ' + $json.error"
+    )
     fields = [
         {"name": title, "value": f"={{{{ {lead}.name }}}}"},
         {"name": phone, "value": f"={{{{ {lead}.phone }}}}"},
@@ -98,6 +107,7 @@ def lead_form() -> dict[str, Any]:
         {"name": source, "value": "Сайт"},
     ]
     nethunt = "n8n-nodes-nethunt.netHunt"
+    kept: dict[str, Any] = {"credentials": NETHUNT, "onError": "continueErrorOutput"}
     nodes = [
         node("Website form", "n8n-nodes-base.webhook", 2, 0, 0, webhookId="lead-form",
              credentials=LEAD_TOKEN, parameters={
@@ -107,33 +117,53 @@ def lead_form() -> dict[str, Any]:
              parameters={"mode": "runOnceForEachItem", "jsCode": CHECK_LEAD}),
         node("Is it complete", "n8n-nodes-base.if", 2, 440, 0,
              parameters=condition("={{ $json.valid }}")),
+        # No error output here. This node always gives an item, so n8n would send an empty one,
+        # which means a new client, down the first output as well.
         node("Find the contact", nethunt, 1, 660, -120, credentials=NETHUNT, alwaysOutputData=True,
+             onError="continueRegularOutput",
              parameters={"resource": "record", "operation": "find", "folderId": contacts,
-                         "fieldName": phone, "value": "={{ $json.phone }}", "limit": 1}),
-        node("Is it known", "n8n-nodes-base.if", 2, 880, -120,
-             parameters=condition("={{ Boolean($json.id) }}")),
-        node("Note the request", nethunt, 1, 1100, -240, credentials=NETHUNT,
+                         "fieldName": phone, "value": f"={{{{ {lead}.phone }}}}", "limit": 1}),
+        node("Is it known", "n8n-nodes-base.switch", 3.2, 880, -120, parameters={
+            "rules": {"values": [
+                {**condition("={{ Boolean($json.id) }}"), "renameOutput": True,
+                 "outputKey": "known"},
+                {**condition("={{ $json.isEmpty() }}"), "renameOutput": True, "outputKey": "new"},
+            ]},
+            "options": {"fallbackOutput": "extra", "renameFallbackOutput": "no answer"}}),
+        node("Note the request", nethunt, 1, 1100, -240, **kept,
              parameters={"resource": "comment", "operation": "create", "folderId": contacts,
                          "recordId": "={{ $json.id }}", "text": comment}),
         respond("Known client", 1320, -240, 200, '{"status": "known"}'),
-        node("Create the contact", nethunt, 1, 1100, 0, credentials=NETHUNT,
+        node("Create the contact", nethunt, 1, 1100, 0, **kept,
              parameters={"resource": "record", "operation": "create", "folderId": contacts,
                          "fields": {"field": fields}}),
-        node("Note the first request", nethunt, 1, 1320, 0, credentials=NETHUNT,
+        node("Note the first request", nethunt, 1, 1320, 0, **kept,
              parameters={"resource": "comment", "operation": "create", "folderId": contacts,
                          "recordId": "={{ $json.id }}", "text": comment}),
         respond("New client", 1540, 0, 201, '{"status": "created"}'),
         respond("Ask to correct", 660, 140, 422, "={{ JSON.stringify({ errors: $json.errors }) }}"),
+        node("Any tries left", "n8n-nodes-base.if", 2, 1540, 240,
+             parameters=condition(f"={{{{ $runIndex < {len(RETRY_LEAD_AFTER_MIN)} }}}}")),
+        # Only the first of these answers reaches the website.
+        respond("Keep the lead", 1760, 160, 202, '{"status": "accepted"}'),
+        node("Try again later", "n8n-nodes-base.wait", 1.1, 1980, 160,
+             parameters={"resume": "timeInterval", "unit": "minutes",
+                         "amount": f"={{{{ {RETRY_LEAD_AFTER_MIN}[$runIndex] }}}}"}),
+        telegram("Tell the sales chat", 1760, 340, given_up),
     ]  # fmt: skip
     links = {
         "Website form": link("Check the lead"),
         "Check the lead": link("Is it complete"),
         "Is it complete": link("Find the contact", "Ask to correct"),
         "Find the contact": link("Is it known"),
-        "Is it known": link("Note the request", "Create the contact"),
-        "Note the request": link("Known client"),
-        "Create the contact": link("Note the first request"),
-        "Note the first request": link("New client"),
+        "Is it known": link("Note the request", "Create the contact", "Any tries left"),
+        "Note the request": link("Known client", "Any tries left"),
+        "Create the contact": link("Note the first request", "Any tries left"),
+        "Note the first request": link("New client", "Any tries left"),
+        "Any tries left": link("Keep the lead", "Tell the sales chat"),
+        "Keep the lead": link("Try again later"),
+        # Back to the search, since NetHunt may have saved the contact and not said so.
+        "Try again later": link("Find the contact"),
     }
     return workflow("LeadFormToCrm001", "Заявка з сайту в NetHunt", nodes, links)
 

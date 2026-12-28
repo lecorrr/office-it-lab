@@ -86,7 +86,7 @@
         "operation": "find",
         "folderId": "aa5af4084f3746bb29a29fd6",
         "fieldName": "Телефон",
-        "value": "={{ $json.phone }}",
+        "value": "={{ $('Check the lead').first().json.phone }}",
         "limit": 1
       },
       "credentials": {
@@ -95,37 +95,74 @@
           "name": "NetHunt"
         }
       },
-      "alwaysOutputData": true
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
     },
     {
       "id": "is-it-known",
       "name": "Is it known",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2,
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
       "position": [
         880,
         -120
       ],
       "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
+        "rules": {
+          "values": [
             {
-              "id": "is-true",
-              "leftValue": "={{ Boolean($json.id) }}",
-              "rightValue": "",
-              "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
-              }
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "is-true",
+                    "leftValue": "={{ Boolean($json.id) }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "known"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "is-true",
+                    "leftValue": "={{ $json.isEmpty() }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "new"
             }
-          ],
-          "combinator": "and"
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "no answer"
         }
       }
     },
@@ -143,14 +180,15 @@
         "operation": "create",
         "folderId": "aa5af4084f3746bb29a29fd6",
         "recordId": "={{ $json.id }}",
-        "text": "={{ 'Заявка з сайту: ' + ($('Check the lead').item.json.message || 'без повідомлення') }}"
+        "text": "={{ 'Заявка з сайту: ' + ($('Check the lead').first().json.message || 'без повідомлення') }}"
       },
       "credentials": {
         "netHuntApi": {
           "id": "NetHuntCredent01",
           "name": "NetHunt"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "known-client",
@@ -186,11 +224,11 @@
           "field": [
             {
               "name": "Name",
-              "value": "={{ $('Check the lead').item.json.name }}"
+              "value": "={{ $('Check the lead').first().json.name }}"
             },
             {
               "name": "Телефон",
-              "value": "={{ $('Check the lead').item.json.phone }}"
+              "value": "={{ $('Check the lead').first().json.phone }}"
             },
             {
               "name": "Менеджер",
@@ -208,7 +246,8 @@
           "id": "NetHuntCredent01",
           "name": "NetHunt"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "note-the-first-request",
@@ -224,14 +263,15 @@
         "operation": "create",
         "folderId": "aa5af4084f3746bb29a29fd6",
         "recordId": "={{ $json.id }}",
-        "text": "={{ 'Заявка з сайту: ' + ($('Check the lead').item.json.message || 'без повідомлення') }}"
+        "text": "={{ 'Заявка з сайту: ' + ($('Check the lead').first().json.message || 'без повідомлення') }}"
       },
       "credentials": {
         "netHuntApi": {
           "id": "NetHuntCredent01",
           "name": "NetHunt"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "new-client",
@@ -266,6 +306,91 @@
           "responseCode": 422
         }
       }
+    },
+    {
+      "id": "any-tries-left",
+      "name": "Any tries left",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        240
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "is-true",
+              "leftValue": "={{ $runIndex < 3 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "keep-the-lead",
+      "name": "Keep the lead",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1760,
+        160
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"status\": \"accepted\"}",
+        "options": {
+          "responseCode": 202
+        }
+      }
+    },
+    {
+      "id": "try-again-later",
+      "name": "Try again later",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        160
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "unit": "minutes",
+        "amount": "={{ [2, 15, 60][$runIndex] }}"
+      }
+    },
+    {
+      "id": "tell-the-sales-chat",
+      "name": "Tell the sales chat",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        340
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.OFFICEIT_TELEGRAM_URL }}/bot{{ $env.OFFICEIT_TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $env.OFFICEIT_TELEGRAM_CHAT_ID, text: 'Заявка з сайту не потрапила в NetHunt: ' + $('Check the lead').first().json.name + ', ' + $('Check the lead').first().json.phone + ', ' + ($('Check the lead').first().json.message || 'без повідомлення') + '\\n\\nПередзвоніть клієнту та внесіть його вручну.' + ' Останній збій: ' + $json.error }) }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
     }
   ],
   "connections": {
@@ -335,6 +460,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Any tries left",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -343,6 +475,13 @@
         [
           {
             "node": "Known client",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Any tries left",
             "type": "main",
             "index": 0
           }
@@ -357,6 +496,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Any tries left",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -365,6 +511,53 @@
         [
           {
             "node": "New client",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Any tries left",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any tries left": {
+      "main": [
+        [
+          {
+            "node": "Keep the lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tell the sales chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep the lead": {
+      "main": [
+        [
+          {
+            "node": "Try again later",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Try again later": {
+      "main": [
+        [
+          {
+            "node": "Find the contact",
             "type": "main",
             "index": 0
           }

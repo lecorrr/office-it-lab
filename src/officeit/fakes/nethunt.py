@@ -142,10 +142,10 @@ class FakeNetHunt:
     requests: int = 0
     # The next write is carried out, and its answer is lost.
     lose_next_answer: bool = False
-    throttle: int = 0  # refuse this many requests with 429
     per_minute: int = 0  # refuse what is over it; the trial has 30, and 0 means no limit
     page: int = 1000  # the most records or events in one answer
     reserved: set[str] = field(default_factory=set)  # names that a field may not have
+    _refusals: dict[str, int] = field(default_factory=dict)  # how many, by the folder's id
     _numbers: Iterator[int] = field(default_factory=count)
     _admitted: list[datetime] = field(default_factory=list)  # within the last minute
 
@@ -159,6 +159,10 @@ class FakeNetHunt:
             ]
             fires = frozenset(folder.fields[name].name for name in watched.get(key, ()))
             self.folders.append(_Folder(folder_id(key), folder.name, fields, fires, key))
+
+    def refuse(self, folder: str, times: int) -> None:
+        """Answers the next requests about one folder with 429, whoever else is asking."""
+        self._refusals[folder_id(folder)] = times
 
     def add(self, folder: str, fields: Fields) -> str:
         """A person creates a record."""
@@ -488,9 +492,10 @@ class FakeNetHunt:
         given = request.headers.get("Authorization", "")
         if not hmac.compare_digest(given.encode(), f"Bearer {self.token}".encode()):
             raise Refusal(401, "UNAUTHORIZED", "Missing or invalid bearer token")
-        if self.throttle:
-            self.throttle -= 1
-            raise _too_many(wait_s=1)
+        for folder, times in self._refusals.items():
+            if times and folder in request.url.path:
+                self._refusals[folder] = times - 1
+                raise _too_many(wait_s=1)
         if self.per_minute:
             self._take_a_turn()
 

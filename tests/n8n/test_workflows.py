@@ -3,16 +3,20 @@
 Needs N8N_BIN, the path of n8n's executable, and the node built (npm run build).
 """
 
+import copy
 import json
 import os
 import shutil
+import signal
+import sqlite3
 import subprocess
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass
+from contextlib import closing, contextmanager
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, TextIO
 
 import httpx
 import pytest
@@ -39,6 +43,7 @@ pytestmark = pytest.mark.n8n
 LEAD_TOKEN = "test-lead-token"
 HOOK_TOKEN = "test-hook-token"
 NODE = ROOT / "n8n" / "nodes-nethunt"
+SHIPPED_FORM = {"id": "LeadFormToCrm002", "path": "shipped-lead"}
 
 
 @dataclass
@@ -46,10 +51,11 @@ class N8n:
     url: str
     world: World
     execute: Callable[[str], str]
+    crash_during_a_wait: Callable[[], int]
 
-    def send_lead(self, token: str = LEAD_TOKEN, **body: str) -> httpx.Response:
+    def send_lead(self, token: str = LEAD_TOKEN, form: str = "lead", **body: str) -> httpx.Response:
         return httpx.post(
-            f"{self.url}/webhook/lead", json=body, headers={"X-Lead-Token": token}, timeout=30
+            f"{self.url}/webhook/{form}", json=body, headers={"X-Lead-Token": token}, timeout=30
         )
 
     def contacts(self, phone: str) -> list[str]:
@@ -59,6 +65,10 @@ class N8n:
     def comments_on(self, record_id: str) -> list[str]:
         comments = self.world.nethunt.comments
         return [item["text"] for item in comments if item["recordId"] == record_id]
+
+    def asked_by(self, phone: str) -> list[str]:
+        """The client's messages, over all the contacts with this phone."""
+        return [text for record_id in self.contacts(phone) for text in self.comments_on(record_id)]
 
 
 @pytest.fixture(scope="module")
@@ -110,18 +120,67 @@ def n8n(company: Company, tmp_path_factory: pytest.TempPathFactory) -> Iterator[
         credentials.write_text(_credentials(f"{fakes_url}/nethunt"))
         command("import:credentials", f"--input={credentials}")
         command("import:workflow", "--separate", f"--input={_workflows(folder)}")
-        for key in ("LeadFormToCrm001", "NewDealsNotice01"):
+        for key in ("LeadFormToCrm001", SHIPPED_FORM["id"], "NewDealsNotice01"):
             command("publish:workflow", f"--id={key}")
-        log = (folder / "n8n.log").open("w")
-        process = subprocess.Popen([binary, "start"], env=environment, stdout=log, stderr=log)
-        try:
-            url = f"http://127.0.0.1:{port}"
-            _until_ready(url, process)
-            yield N8n(url, world, lambda key: command("execute", f"--id={key}"))
-        finally:
-            process.terminate()
-            process.wait(timeout=30)
-            log.close()
+        url = f"http://127.0.0.1:{port}"
+        with (folder / "n8n.log").open("w") as log:
+            database = folder / ".n8n" / "database.sqlite"
+            server = _Server([binary, "start"], environment, log, url, database)
+            server.start()
+            try:
+                yield N8n(
+                    url,
+                    world,
+                    execute=lambda key: command("execute", f"--id={key}"),
+                    crash_during_a_wait=server.crash_during_a_wait,
+                )
+            finally:
+                server.process.terminate()
+                server.process.wait(timeout=30)
+
+
+@dataclass
+class _Server:
+    command: list[str]
+    environment: dict[str, str]
+    log: TextIO
+    url: str
+    database: Path
+    process: "subprocess.Popen[bytes]" = field(init=False)
+
+    def start(self) -> None:
+        self.process = subprocess.Popen(
+            self.command,
+            env=self.environment,
+            stdout=self.log,
+            stderr=self.log,
+            start_new_session=True,  # so that a crash takes its helpers along
+        )
+        _until_ready(self.url, self.process)
+
+    def crash_during_a_wait(self) -> int:
+        """Kills n8n as a power cut would, and starts it again when the wait is over.
+
+        Gives the minutes that the wait was meant to last.
+        """
+        _wait_until(self._stored_wait_min)
+        minutes = self._stored_wait_min()
+        os.killpg(self.process.pid, signal.SIGKILL)
+        self.process.wait(timeout=30)
+        now = "UPDATE execution_entity SET waitTill = datetime('now') WHERE status = 'waiting'"
+        with closing(sqlite3.connect(self.database)) as database, database:
+            database.execute(now)
+        self.start()
+        return minutes
+
+    def _stored_wait_min(self) -> int:
+        query = """
+            SELECT round((julianday(waitTill) - julianday('now')) * 24 * 60)
+            FROM execution_entity WHERE status = 'waiting' AND waitTill > datetime('now')
+        """
+        with closing(sqlite3.connect(self.database, timeout=10)) as database:
+            found = database.execute(query).fetchone()
+        return int(found[0]) if found else 0
 
 
 @contextmanager
@@ -146,15 +205,26 @@ def _integration(company: Company, folder: Path, fakes_url: str) -> Iterator[str
 
 
 def _workflows(folder: Path) -> Path:
-    """The repository's workflows, except that new deals are looked for every minute."""
+    """The repository's workflows, with new deals looked for every minute and the lead form twice:
+    with waits of two seconds, and at an address of its own as it is shipped."""
     copies = folder / "workflows"
     shutil.copytree(ROOT / "n8n" / "workflows", copies)
-    path = copies / "new-deals.json"
-    workflow = json.loads(path.read_text())
-    trigger = next(node for node in workflow["nodes"] if node["name"] == "New deal")
-    trigger["parameters"]["pollTimes"] = {"item": [{"mode": "everyMinute"}]}
-    path.write_text(json.dumps(workflow))
+    deals = json.loads((copies / "new-deals.json").read_text())
+    _node(deals, "New deal")["parameters"]["pollTimes"] = {"item": [{"mode": "everyMinute"}]}
+    (copies / "new-deals.json").write_text(json.dumps(deals))
+    form = json.loads((copies / "lead-form.json").read_text())
+    shipped = copy.deepcopy(form) | {"id": SHIPPED_FORM["id"]}
+    _node(shipped, "Website form")["webhookId"] = SHIPPED_FORM["path"]
+    _node(shipped, "Website form")["parameters"]["path"] = SHIPPED_FORM["path"]
+    (copies / "shipped-form.json").write_text(json.dumps(shipped))
+    _node(form, "Try again later")["parameters"].update(amount=2, unit="seconds")
+    (copies / "lead-form.json").write_text(json.dumps(form))
     return copies
+
+
+def _node(workflow: dict[str, Any], name: str) -> dict[str, Any]:
+    found: dict[str, Any] = next(node for node in workflow["nodes"] if node["name"] == name)
+    return found
 
 
 def _install_node(folder: Path) -> None:
@@ -188,6 +258,13 @@ def _until_ready(url: str, process: "subprocess.Popen[bytes]") -> None:
             pass
         time.sleep(1)
     raise AssertionError("n8n did not start")
+
+
+def _wait_until(happened: Callable[[], object], within_s: float = 90) -> None:
+    deadline = time.monotonic() + within_s
+    while not happened():
+        assert time.monotonic() < deadline, f"nothing within {within_s} seconds"
+        time.sleep(0.2)
 
 
 def _free_port() -> int:
@@ -230,6 +307,48 @@ def test_an_incomplete_lead_is_sent_back_with_reasons(n8n: N8n) -> None:
 
 def test_a_lead_without_the_token_is_refused(n8n: N8n) -> None:
     assert n8n.send_lead(token="wrong", name="x", phone="0501112244").status_code == 403
+
+
+@pytest.mark.parametrize("phone", ["+380501112255", "+380670001103"], ids=["new", "known"])
+def test_a_lead_that_nethunt_refuses_is_kept_and_entered_later(n8n: N8n, phone: str) -> None:
+    n8n.world.nethunt.refuse("contacts", times=1)
+    response = n8n.send_lead(name="Марта", phone=phone, message="Автовоз")
+    assert (response.status_code, response.json()) == (202, {"status": "accepted"})
+    _wait_until(lambda: n8n.asked_by(phone))
+    assert n8n.asked_by(phone) == ["Заявка з сайту: Автовоз"]
+    assert len(n8n.contacts(phone)) == 1
+
+
+def test_a_contact_that_was_saved_without_an_answer_is_not_entered_twice(n8n: N8n) -> None:
+    n8n.world.nethunt.lose_next_answer = True
+    assert n8n.send_lead(name="Марта", phone="0501112266", message="Автовоз").status_code == 202
+    _wait_until(lambda: n8n.asked_by("+380501112266"))
+    assert n8n.asked_by("+380501112266") == ["Заявка з сайту: Автовоз"]
+    assert len(n8n.contacts("+380501112266")) == 1
+
+
+def test_a_lead_that_never_gets_in_is_handed_to_a_person_once(n8n: N8n) -> None:
+    n8n.world.messages.clear()
+    n8n.world.nethunt.refuse("contacts", times=1000)
+    try:
+        n8n.send_lead(name="Марта", phone="0501112277", message="Автовоз")
+        _wait_until(lambda: n8n.world.messages)
+        time.sleep(5)  # longer than the pause between two attempts
+    finally:
+        n8n.world.nethunt.refuse("contacts", times=0)
+    (message,) = n8n.world.messages
+    assert "не потрапила в NetHunt: Марта, +380501112277, Автовоз" in message
+    assert n8n.contacts("+380501112277") == []
+
+
+def test_a_lead_outlives_n8n_and_waits_longer_each_time(n8n: N8n) -> None:
+    n8n.world.nethunt.refuse("contacts", times=3)
+    lead = {"name": "Марта", "phone": "0501112288", "message": "Автовоз"}
+    assert n8n.send_lead(form=SHIPPED_FORM["path"], **lead).status_code == 202
+    assert [n8n.crash_during_a_wait() for _ in range(3)] == [2, 15, 60]
+    _wait_until(lambda: n8n.asked_by("+380501112288"))
+    assert n8n.asked_by("+380501112288") == ["Заявка з сайту: Автовоз"]
+    assert len(n8n.contacts("+380501112288")) == 1
 
 
 def test_the_administrator_gets_the_morning_summary(n8n: N8n) -> None:

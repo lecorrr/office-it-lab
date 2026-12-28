@@ -249,7 +249,7 @@ def test_every_request_is_counted_and_a_new_week_starts_from_zero(lab: Lab) -> N
 
 def test_a_copy_goes_on_after_a_short_wait(lab: Lab) -> None:
     before = lab.world.nethunt.requests
-    lab.world.nethunt.throttle = 1
+    lab.world.nethunt.refuse("contacts", times=1)
     assert lab.office.crm.refresh() == {"companies": 9, "contacts": 11, "deals": 8}
     assert lab.world.nethunt.requests == before + 7  # one of the six was refused at first
 
