@@ -62,6 +62,21 @@ The administrator's own tasks (access by hand, equipment, a payment to sort out,
 problems) are tickets as well. Solving the ticket confirms the task, and a task that settled itself
 closes its ticket.
 
+## How a lead from the website travels
+
+1. The website sends the form to n8n with a key. A lead without a name or a full phone number goes
+   back with the reasons (`422`).
+2. n8n looks for the contact by the number, creates it if there is none, and leaves the message on
+   it. The website hears `200` about a known client and `201` about a new one.
+3. When NetHunt refuses, or is silent for 20 seconds, the website hears `202`. The lead waits in
+   n8n's database and is tried again after 2, 15 and 60 minutes, each time from the search on. So a
+   contact that was saved without an answer is found and not entered twice; only the message may be
+   there twice.
+4. After the last attempt the chat in Telegram gets the name, the number and the message.
+
+Any other answer, or none, means that nobody will call the client back: n8n is down, or the key is
+wrong. The website then has to show a phone number instead of a thank you.
+
 ## Decisions
 
 | Decision | Reason |
@@ -70,6 +85,7 @@ closes its ticket.
 | Values follow the fields as the workspace has them, not as `nethunt.yaml` describes them | A field keeps its id when somebody renames it, so an integration that is running goes on working. NetHunt converts nothing: a date has to be midnight in UTC, a company its id, and a field that holds several phones gets a list |
 | `crm apply` creates, and never renames, retypes or deletes | A workspace is full of other people's work. What differs is reported by `crm check`, and a person decides |
 | A write that got no answer is looked up before it is repeated | NetHunt has no idempotency keys. A contact is looked for by its number, and every call log carries a marker such as `[pbx 1797900000.1]`, which a retry looks for on the client's card first |
+| The lead form in n8n never waits for less than two minutes | n8n writes only waits of 65 seconds and more into its database. A shorter one is kept in memory, and a restart loses it |
 | Before a planned income is changed or deleted, Finmap is asked whether it is still only planned | The accountant may have confirmed it a minute ago, and a manager edits the deal before the webhook arrives. Without the question the edit would delete money that was received; with it, the money is counted. Finmap has no conditional delete, and its list is a few seconds late, so a gap of that length remains |
 | Finmap is asked every five minutes although it has webhooks | A webhook needs an address that is open to the internet, and one that gets lost is not repeated. A few seconds or a few minutes make no difference to an invoice; the next morning would |
 | A planned income is always dated at least three days ahead | Finmap counts income dated today as received, and does not say what becomes of a plan when its day comes. If it took one for money, an unpaid invoice would look paid. So the day never comes, also when the program misses a morning. The day an invoice is really due is in the comment |

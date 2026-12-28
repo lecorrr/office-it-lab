@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.1 (2026-12-28)
+
+- The website form in n8n lost a lead that NetHunt did not take: the website got a `500`, and nobody
+  had the lead. It now waits in n8n's database, also through a restart, and is tried again after 2,
+  15 and 60 minutes. The website hears `202`. After the last attempt the chat in Telegram gets the
+  name, the number and the message.
+- Every attempt begins with the search, so a contact that NetHunt saved without an answer is not
+  entered twice.
+- NetHunt node 0.2.1: a request fails after 20 seconds without an answer. n8n sets no limit of its
+  own, so a silent NetHunt kept the website waiting as well.
+- The notice about a new deal is not lost any more when NetHunt refuses the question about the
+  deal's company once.
+- Upgrading: `make n8n`.
+
 ## 1.0.0 (2026-12-27)
 
 - NetHunt and Finmap: with the corrections of 0.5.0 all 24 checks of `make live` pass on the real

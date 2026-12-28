@@ -53,9 +53,12 @@ flowchart LR
 - A scenario that starts with a webhook is
   [switched off by its first error](https://help.make.com/scenario-settings). Here a request that
   NetHunt does not answer goes to "Try again later" instead: the website is told `200 Accepted`, and
-  Make stores the run and repeats it three times, a quarter of an hour apart.
-- That has a price. If NetHunt saved a contact and its answer was lost on the way, the repeat makes
-  a second one. `officeit crm audit` names both.
+  Make stores the run and repeats it three times, a quarter of an hour apart. In n8n the website
+  hears `202`, the waits are 2, 15 and 60 minutes, and after the last one the chat in Telegram gets
+  the lead.
+- Make repeats the request that failed, and n8n begins again with the search. So if NetHunt saved a
+  contact and its answer was lost on the way, the repeat in Make makes a second one.
+  `officeit crm audit` names both.
 - "Process data in order" is off, because a stored run would hold back every lead after it.
 - Make charges for every module that runs. A new client takes six, a known one five.
 

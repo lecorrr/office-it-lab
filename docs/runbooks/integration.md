@@ -22,6 +22,12 @@ rarer. If calls alone use them up, the company needs a larger plan.
 **A change in NetHunt has not arrived.** The program asks every five minutes. `officeit crm refresh`
 copies everything now.
 
+**A lead from the website is not in the CRM.** While NetHunt does not take it, the lead waits in n8n:
+http://127.0.0.1:8833, the workflow «Заявка з сайту в NetHunt», Executions. A run marked `Error` is
+not repeated by itself: n8n was cut off in the middle of an attempt, or Telegram did not answer
+either. Retry it with the arrow beside it; whichever way you choose there, no contact is entered
+twice. n8n keeps such runs for a week.
+
 **A payment has not arrived.** Finmap is asked every five minutes, and only income that it counts as
 received is taken. `officeit money reconcile` reads the last 45 days now.
 

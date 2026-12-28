@@ -42,6 +42,9 @@ What comes out is NetHunt's own answer: a date is in milliseconds since 1970
 (`{{ DateTime.fromMillis($json.fields['Pay by'], { zone: 'utc' }).toISODate() }}`), and a linked
 record is its ID, which Get turns into the record.
 
+A request that gets no answer fails after 20 seconds. Look a record up before you repeat a request
+that creates one, because NetHunt may have saved it.
+
 ## Trigger
 
 | Event | What it gives |
